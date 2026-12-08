@@ -41,6 +41,7 @@ SIM_OPTICAL_TRAINS = 'sim_optical_trains'
 
 INPUTS = 'inputs'
 OUTPUTS = 'outputs'
+RM_ESTIMATE = 'rm_estimate'
 
 # ==============================================================================
 # Normalization values (belongs to the `EXTRA_VARS_F` file)

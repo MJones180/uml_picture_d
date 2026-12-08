@@ -1,0 +1,459 @@
+"""
+Preprocess LLOWFS simulation data into modal input representations, with an
+optional offline response-matrix (RM) residual so the network only learns what
+the linear RM misses.
+
+Pipeline with `--offline-jacobian` (requires `--use-field-diff`):
+1. Load the 2D input intensities and the truth Zernike coefficients.
+2. (Optional, `--inputs-sum-to-one`) Normalize each intensity frame to sum to 1.
+3. Load the aberration-free base field(s), apply the same normalization.
+4. Subtract the base field to get the differential intensity dI.
+5. Apply the RM (the inverted Jacobian R, shape [pixels, zernikes]):
+       rm_coeffs = dI @ R                      (linear Zernike estimate)
+       dI_lin    = rm_coeffs @ pinv(R)         (linear intensity reconstruction)
+       dI_res    = dI - dI_lin                 (residual differential intensity)
+6. Project dI_res onto the basis modes -> residual intensity coefficients.
+7. New input:  concat([residual intensity coeffs, rm_coeffs])
+   New output: truth_coeffs - rm_coeffs
+   rm_coeffs are also saved unnormalized in their own table (RM_ESTIMATE).
+8. (Optional) Z-score each input/output feature individually, using constants
+   from the first output dataset or from `--use-existing-norm`.
+
+Without `--offline-jacobian`, steps 5 and 7 are skipped: the (differential)
+intensity is projected directly onto the basis modes and the output is the
+truth Zernike coefficients.
+
+Inference with a model trained on the RM-residual data:
+1. Normalize the intensity frame and base field the same way (sum to 1).
+2. dI = intensity - base field.
+3. rm_coeffs = dI @ R; dI_res = dI - rm_coeffs @ pinv(R).
+4. Project dI_res onto the same basis modes.
+5. Build the input concat([residual coeffs, rm_coeffs]) and Z-score it with
+   the saved INPUTS mean/std (the rm_coeffs columns are normalized too).
+6. Run the model.
+7. Denormalize the output with the saved OUTPUTS mean/std.
+8. Add the raw (unnormalized) rm_coeffs from step 3 to get the final Zernike
+   coefficients.
+"""
+
+import numpy as np
+from utils.cli_args import save_cli_args
+from utils.constants import (
+    DATA_F,
+    EXTRA_VARS_F,
+    INPUTS,
+    INPUTS_Z_SCORE_MEAN,
+    INPUTS_Z_SCORE_STD,
+    OUTPUTS,
+    OUTPUTS_Z_SCORE_MEAN,
+    OUTPUTS_Z_SCORE_STD,
+    PROC_DATA_P,
+    RESPONSE_MATRIX_INV,
+    RM_ESTIMATE,
+    RESPONSE_MATRICES_P,
+)
+from utils.group_data_from_list import group_data_from_list
+from utils.hdf_read_and_write import HDFWriteModule, read_hdf
+from utils.load_raw_sim_data import load_raw_sim_data_chunks, raw_sim_data_chunk_paths
+from utils.norm import sum_to_one, z_score_normalize
+from utils.path import make_dir, path_exists
+from utils.printing_and_logging import step_ri, title
+from utils.stats_and_error import mse
+from utils.terminate_with_message import terminate_with_message
+
+
+def preprocess_data_llowfs_parser(subparsers):
+    subparser = subparsers.add_parser(
+        'preprocess_data_llowfs',
+        help='preprocess LLOWFS data and optionally compute response-matrix residuals',
+    )
+    subparser.set_defaults(main=preprocess_data_llowfs)
+    subparser.add_argument(
+        '--output-tags',
+        nargs='+',
+        required=True,
+        help=(
+            'tags of the output datasets to create; the first tag is treated '
+            'as the reference dataset when computing normalization constants'
+        ),
+    )
+    subparser.add_argument(
+        '--output-tag-percentages',
+        type=int,
+        nargs='+',
+        required=True,
+        help=(
+            'percentage of split data each output tag receives; must match the '
+            'order and count of `--output-tags` and sum to 100'
+        ),
+    )
+    subparser.add_argument(
+        '--raw-data-tags',
+        nargs='*',
+        default=[],
+        help='raw simulation tags to merge and split across output datasets',
+    )
+    subparser.add_argument(
+        '--raw-data-tags-dataset-only',
+        nargs='+',
+        help=(
+            'raw simulation tags assigned exclusively to the first output '
+            'dataset (`--output-tags` index 0), not split by percentage'
+        ),
+    )
+    subparser.add_argument(
+        '--set-slices-dataset-only',
+        nargs='+',
+        type=int,
+        help=(
+            'assign row slices exclusively to one output dataset; pass '
+            '<dataset_idx> followed by pairs of <idx_low> <idx_high>'
+        ),
+    )
+    subparser.add_argument(
+        '--switch-input-basis',
+        nargs=3,
+        required=True,
+        help=(
+            'project 2D inputs onto basis modes via '
+            '<modes_tag> <modes_table> <number_of_modes>'
+        ),
+    )
+    subparser.add_argument(
+        '--inputs-sum-to-one',
+        action='store_true',
+        help='normalize each 2D input intensity frame to sum to 1',
+    )
+    subparser.add_argument(
+        '--use-field-diff',
+        help='raw tag containing the aberration-free base intensity field(s)',
+    )
+    subparser.add_argument(
+        '--use-field-diff-mapping',
+        nargs='*',
+        type=int,
+        help=(
+            'map base field indices to row ranges: repeat '
+            '<base_field_idx> <idx_low> <idx_high>'
+        ),
+    )
+    subparser.add_argument(
+        '--use-field-diff-corresponding',
+        action='store_true',
+        help='subtract a matching base-field row from each input row',
+    )
+    subparser.add_argument(
+        '--offline-jacobian',
+        help=(
+            'compute linear Zernike estimates and 2D residuals from the response '
+            'matrix with tag <response_tag>; input will become the differential '
+            'residual intensity along with the response matrix zernike coefficients, '
+            'output will become the residual zernike coefficients'
+        ),
+    )
+    subparser.add_argument(
+        '--z-score-inputs-individual',
+        action='store_true',
+        help='Z-score normalize each input feature individually',
+    )
+    subparser.add_argument(
+        '--z-score-outputs-individual',
+        action='store_true',
+        help='Z-score normalize each output feature individually',
+    )
+    subparser.add_argument(
+        '--use-existing-norm',
+        help=(
+            'existing processed dataset tag to load normalization constants '
+            'from instead of computing them from the first output dataset'
+        ),
+    )
+    subparser.add_argument(
+        '--disable-shuffle',
+        action='store_true',
+        help='keep row order without shuffling prior to splitting',
+    )
+    subparser.add_argument(
+        '--fix-seed',
+        type=int,
+        help='random seed for reproducible shuffling',
+    )
+
+
+def preprocess_data_llowfs(cli_args):
+    title('Preprocess data llowfs script')
+
+    output_tags = cli_args['output_tags']
+    num_datasets = len(output_tags)
+    percentages = cli_args['output_tag_percentages']
+    if len(percentages) != num_datasets:
+        terminate_with_message(
+            '`--output-tag-percentages` must match the number of `--output-tags`'
+        )
+    if sum(percentages) != 100:
+        terminate_with_message('Percentages must sum to 100%')
+
+    fix_seed = cli_args.get('fix_seed')
+    if fix_seed is not None:
+        step_ri('Fixing random seed')
+        print(f'Seed value: {fix_seed}')
+        np.random.seed(fix_seed)
+
+    # ==========================================================================
+    step_ri('Preparing output dataset directories')
+    print(f'Output tags: {output_tags} (reference for new norm: `{output_tags[0]}`)')
+    output_tag_paths = [f'{PROC_DATA_P}/{tag}' for tag in output_tags]
+    for out_path in output_tag_paths:
+        print(f'Making {out_path}')
+        make_dir(out_path)
+        save_cli_args(out_path, cli_args, 'preprocess_data_llowfs')
+
+    # ==========================================================================
+    step_ri('Loading raw data')
+    # Each source contributes (inputs, outputs, dataset assignment); -1 = split.
+    in_parts, out_parts, assign_parts = [], [], []
+
+    def _load_sim_tags(tags):
+        inputs, outputs = [], []
+        for tag in tags:
+            print(f'Loading raw data chunks for tag `{tag}`')
+            in_chunk, out_chunk, _, _ = load_raw_sim_data_chunks(tag)
+            inputs.append(np.asarray(in_chunk, dtype=np.float32))
+            outputs.append(np.asarray(out_chunk, dtype=np.float32))
+        return np.vstack(inputs), np.vstack(outputs)
+
+    raw_data_tags = cli_args.get('raw_data_tags')
+    if raw_data_tags:
+        tag_in, tag_out = _load_sim_tags(raw_data_tags)
+        in_parts.append(tag_in)
+        out_parts.append(tag_out)
+        assign_parts.append(np.full(len(tag_in), -1))
+
+    first_ds_only_tags = cli_args.get('raw_data_tags_dataset_only')
+    if first_ds_only_tags:
+        print(
+            f'Automatically assigning `--raw-data-tags-dataset-only` tags '
+            f'{first_ds_only_tags} to first output dataset `{output_tags[0]}`'
+        )
+        tag_in, tag_out = _load_sim_tags(first_ds_only_tags)
+        in_parts.append(tag_in)
+        out_parts.append(tag_out)
+        assign_parts.append(np.zeros(len(tag_in), dtype=int))
+        print(
+            f'Appended {len(tag_in)} rows exclusively to first dataset '
+            f'`{output_tags[0]}`'
+        )
+
+    if not in_parts:
+        terminate_with_message(
+            'No raw data loaded from `--raw-data-tags` or '
+            '`--raw-data-tags-dataset-only`'
+        )
+    input_data = np.vstack(in_parts)
+    output_data = np.vstack(out_parts)
+    assignment = np.concatenate(assign_parts)
+    print(f'Total loaded rows: {len(input_data)}')
+
+    slice_args = cli_args.get('set_slices_dataset_only')
+    if slice_args:
+        ds_idx, *slice_bounds = slice_args
+        if not slice_bounds or len(slice_bounds) % 2 != 0:
+            terminate_with_message(
+                '`--set-slices-dataset-only` requires <dataset_idx> followed by '
+                'one or more <idx_low> <idx_high> pairs'
+            )
+        if not 0 <= ds_idx < num_datasets:
+            terminate_with_message(f'Dataset index {ds_idx} out of range')
+        for idx_l, idx_h in group_data_from_list(slice_bounds, 2):
+            print(
+                f'Dataset {ds_idx} (`{output_tags[ds_idx]}`) slice: {idx_l} - {idx_h}'
+            )
+            assignment[idx_l:idx_h] = ds_idx
+
+    # ==========================================================================
+
+    inputs_sum_to_one = cli_args.get('inputs_sum_to_one')
+    if inputs_sum_to_one:
+        step_ri('Normalizing 2D input intensity to sum to 1')
+        input_data = sum_to_one(input_data, tuple(range(1, input_data.ndim)))
+
+    use_field_diff = cli_args.get('use_field_diff')
+    if cli_args.get('offline_jacobian') and not use_field_diff:
+        terminate_with_message(
+            '`--offline-jacobian` requires `--use-field-diff`: the response '
+            'matrix acts on differential intensity'
+        )
+    if use_field_diff:
+        step_ri('Subtracting base field for differential intensity')
+        base_inputs, _ = _load_sim_tags([use_field_diff])
+        if inputs_sum_to_one:
+            base_inputs = sum_to_one(base_inputs, tuple(range(1, base_inputs.ndim)))
+        mapping = cli_args.get('use_field_diff_mapping')
+        if mapping:
+            if len(mapping) % 3 != 0:
+                terminate_with_message(
+                    '`--use-field-diff-mapping` requires repeated '
+                    '<base_field_idx> <idx_low> <idx_high> triplets'
+                )
+            # Every row must be covered by exactly one mapping range
+            coverage = np.zeros(len(input_data), dtype=int)
+            for _, idx_low, idx_high in group_data_from_list(mapping, 3):
+                coverage[idx_low:idx_high] += 1
+            unmapped = np.flatnonzero(coverage == 0)
+            overlapping = np.flatnonzero(coverage > 1)
+            if len(unmapped) or len(overlapping):
+                terminate_with_message(
+                    '`--use-field-diff-mapping` must cover every row exactly once '
+                    f'({len(input_data)} rows total): {len(unmapped)} unmapped '
+                    f'rows (first: {unmapped[:5].tolist()}), {len(overlapping)} '
+                    f'rows in overlapping ranges (first: {overlapping[:5].tolist()})'
+                )
+            for base_idx, idx_low, idx_high in group_data_from_list(mapping, 3):
+                print(f'Using base field {base_idx} on rows {idx_low} - {idx_high}')
+                input_data[idx_low:idx_high] -= base_inputs[base_idx]
+        elif cli_args.get('use_field_diff_corresponding'):
+            if len(base_inputs) != len(input_data):
+                terminate_with_message(
+                    f'`--use-field-diff-corresponding` needs one base field per '
+                    f'input row ({len(base_inputs)} base vs {len(input_data)} inputs)'
+                )
+            print('Subtracting corresponding base field row for each input row')
+            input_data -= base_inputs
+        else:
+            print('Subtracting base field row 0 from all inputs')
+            input_data -= base_inputs[0]
+
+    # ==========================================================================
+    step_ri('Projecting inputs onto required basis')
+    modes_tag, modes_table, number_modes = cli_args['switch_input_basis']
+    number_modes = int(number_modes)
+    modes = read_hdf(raw_sim_data_chunk_paths(modes_tag)[0])[modes_table][:]
+    modes = modes[:number_modes].astype(np.float32).reshape(number_modes, -1)
+
+    # The true intensity in terms of RM coeffs
+    rm_coeffs = None
+    offline_jacobian = cli_args.get('offline_jacobian')
+    if offline_jacobian:
+        print(f'Computing 2D residuals using response matrix {offline_jacobian}')
+        path = f'{RESPONSE_MATRICES_P}/{offline_jacobian}.h5'
+        print(f'Response matrix path: {path}')
+        # Inverted Jacobian, shape [pixels, zernikes]
+        resp_mat = read_hdf(path)[RESPONSE_MATRIX_INV][:].astype(np.float32)
+        rm_coeffs = input_data.reshape(len(input_data), -1) @ resp_mat
+        # Re-invert to get the forward Jacobian, shape [zernikes, pixels]
+        jacobian = np.linalg.pinv(resp_mat)
+        # 2D intensity residual is what gets projected onto the basis modes
+        to_project = input_data - (rm_coeffs @ jacobian).reshape(input_data.shape)
+        print(f'RM-only Zernike MSE vs truth: {mse(output_data, rm_coeffs):0.3e}')
+        label = 'Residual'
+    else:
+        to_project = input_data
+        label = 'Input'
+
+    coeffs = to_project.reshape(len(to_project), -1) @ np.linalg.pinv(modes)
+    proj_mse = mse(to_project, (coeffs @ modes).reshape(to_project.shape))
+    print(
+        f'{label} basis projection ({modes_tag}/{modes_table}, '
+        f'{number_modes} modes) MSE: {proj_mse:0.3e}'
+    )
+
+    data = {INPUTS: coeffs, OUTPUTS: output_data}
+    if rm_coeffs is not None:
+        data[INPUTS] = np.concatenate((coeffs, rm_coeffs), axis=-1)
+        data[OUTPUTS] = output_data - rm_coeffs
+        data[RM_ESTIMATE] = rm_coeffs
+        print(f'Post-residual input shape: {data[INPUTS].shape}')
+        print(f'Post-residual output shape: {data[OUTPUTS].shape}')
+
+    # ==========================================================================
+    if not cli_args.get('disable_shuffle'):
+        step_ri('Shuffling rows')
+        perm = np.random.permutation(len(assignment))
+        data = {key: arr[perm] for key, arr in data.items()}
+        assignment = assignment[perm]
+
+    # ==========================================================================
+    step_ri('Splitting into output datasets')
+    split_mask = assignment == -1
+    split_data = {key: arr[split_mask] for key, arr in data.items()}
+    num_split = int(split_mask.sum())
+
+    chunks = []
+    row_cursor = 0
+    for idx, pct in enumerate(percentages):
+        if idx == num_datasets - 1:
+            # Last dataset takes the rounding remainder so no rows are dropped
+            n_rows = num_split - row_cursor
+        else:
+            n_rows = int(num_split * pct / 100)
+        only_mask = assignment == idx
+        chunk = {
+            key: np.concatenate(
+                (arr[row_cursor : row_cursor + n_rows], data[key][only_mask])
+            )
+            for key, arr in split_data.items()
+        }
+        num_only = int(only_mask.sum())
+        if num_only:
+            print(
+                f'[`{output_tags[idx]}`] {n_rows} split + {num_only} '
+                f'dataset-only = {len(chunk[INPUTS])} rows'
+            )
+        else:
+            print(f'[`{output_tags[idx]}`] {n_rows} rows ({pct}%)')
+        chunks.append(chunk)
+        row_cursor += n_rows
+
+    # ==========================================================================
+    step_ri('Computing or loading normalization constants')
+    norm_specs = []
+    if cli_args.get('z_score_inputs_individual'):
+        norm_specs.append((INPUTS, INPUTS_Z_SCORE_MEAN, INPUTS_Z_SCORE_STD))
+    if cli_args.get('z_score_outputs_individual'):
+        norm_specs.append((OUTPUTS, OUTPUTS_Z_SCORE_MEAN, OUTPUTS_Z_SCORE_STD))
+
+    norm_consts = {}
+    use_existing_norm = cli_args.get('use_existing_norm')
+    if use_existing_norm:
+        norm_path = f'{PROC_DATA_P}/{use_existing_norm}/{EXTRA_VARS_F}'
+        if not path_exists(norm_path):
+            terminate_with_message(f'Normalization file not found: {norm_path}')
+        print(
+            f'Loading normalization constants from existing dataset {use_existing_norm}'
+        )
+        existing_vars = read_hdf(norm_path)
+        for _, mean_key, std_key in norm_specs:
+            norm_consts[mean_key] = existing_vars[mean_key][:]
+            norm_consts[std_key] = existing_vars[std_key][:]
+    else:
+        print(
+            f'Computing normalization constants with respect to the first '
+            f'passed output dataset `{output_tags[0]}`'
+        )
+        for key, mean_key, std_key in norm_specs:
+            print(f'Calculating individual {key} Z-scores from `{output_tags[0]}`')
+            norm_consts[mean_key] = np.mean(chunks[0][key], axis=0)
+            norm_consts[std_key] = np.std(chunks[0][key], axis=0)
+
+    if norm_specs:
+        step_ri('Applying normalization to all output datasets')
+        for chunk in chunks:
+            for key, mean_key, std_key in norm_specs:
+                chunk[key] = z_score_normalize(
+                    chunk[key], norm_consts[mean_key], norm_consts[std_key]
+                )
+
+    # ==========================================================================
+    step_ri('Writing processed datasets')
+    for output_tag, out_path, chunk in zip(output_tags, output_tag_paths, chunks):
+        # Always write the constants (even when loaded from `--use-existing-norm`)
+        # so every dataset folder is self-contained for training and inference
+        if norm_consts:
+            HDFWriteModule(f'{out_path}/{EXTRA_VARS_F}').create_and_write_hdf_simple(
+                norm_consts
+            )
+        datafile_path = f'{out_path}/{DATA_F}'
+        print(f'Writing `{output_tag}` to {datafile_path}')
+        HDFWriteModule(datafile_path).create_and_write_hdf_simple(chunk)
+        print(f'[`{output_tag}`] Input shape: {chunk[INPUTS].shape}')
+        print(f'[`{output_tag}`] Output shape: {chunk[OUTPUTS].shape}')
