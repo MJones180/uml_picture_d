@@ -112,6 +112,11 @@ def model_test_parser(subparsers):
         help='the outputs do not need to be denormalized',
     )
     subparser.add_argument(
+        '--outputs-add-rm-estimate',
+        action='store_true',
+        help='the output is a residual and needs the rm estimate added back on',
+    )
+    subparser.add_argument(
         '--norm-stability-value',
         type=float,
         default=NORM_STABILITY_VALUE,
@@ -417,6 +422,15 @@ def model_test(cli_args):
         )
     # Testing output data should already be denormalized
     outputs_truth = testing_dataset.get_outputs()
+
+    if cli_args.get('outputs_add_rm_estimate'):
+        step_ri('Adding RM estimate to outputs')
+        # If the model is predicting residuals (difference from response matrix),
+        # then the response matrix output should be added back on
+        rm_estimate = testing_dataset.get_rm_estimate()
+        if rm_estimate is not None:
+            outputs_model += rm_estimate
+            outputs_truth += rm_estimate
 
     # Print the results to the console
     if cli_args.get('print_outputs'):

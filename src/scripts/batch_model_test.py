@@ -51,6 +51,11 @@ def batch_model_test_parser(subparsers):
         help='the outputs do not need to be denormalized',
     )
     subparser.add_argument(
+        '--outputs-add-rm-estimate',
+        action='store_true',
+        help='the output is a residual and needs the rm estimate added back on',
+    )
+    subparser.add_argument(
         '--scatter-plot',
         nargs=5,
         metavar=(
@@ -262,6 +267,7 @@ def batch_model_test(cli_args):
             'inputs_need_norm',
             'llowfs_inputs_to_coeffs',
             'outputs_no_denorm',
+            'outputs_add_rm_estimate',
             'scatter_plot',
             'zernike_plots',
             'disable_zernike_gif_plots',
