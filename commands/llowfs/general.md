@@ -942,6 +942,48 @@ Can be used for model training/validation:
         --additional-raw-data-tags sobol_md_v2 sobol_sm_v3 \
         --additional-raw-data-tags-train-only fixed_10nm_range_401_approx fixed_50nm_range_2000_approx 
 
+Using the response matrix to learn the residual instead:
+
+    python3 main.py preprocess_data_llowfs \
+        --output-tags train_mlp_with_rm_residuals_v1 \
+                      val_mlp_with_rm_residuals_v1 \
+                      test_mlp_with_rm_residuals_v1 \
+        --output-tag-percentages 80 15 5 \
+        --raw-data-tags random_group_500_20_10 random_group_50_10_5 \
+                        random_group_15_5_2 random_group_10_2_1 random_10nm_large_approx \
+        --raw-data-tags-dataset-only fixed_50nm_range_2000_approx \
+        --switch-input-basis zernike_modes_32_1000_modes modes 1000 \
+        --inputs-sum-to-one --z-score-inputs-individual --z-score-outputs-individual \
+        --use-field-diff no_aberrations --offline-jacobian fixed_pm_40nm
+
+    python3 main.py preprocess_data_llowfs \
+        --output-tags fixed_1nm_range_301_approx_v1_mlp_processed \
+        --output-tag-percentages 100 \
+        --raw-data-tags fixed_1nm_range_301_approx \
+        --switch-input-basis zernike_modes_32_1000_modes modes 1000 \
+        --inputs-sum-to-one --z-score-inputs-individual --z-score-outputs-individual \
+        --use-field-diff no_aberrations --offline-jacobian fixed_pm_40nm \
+        --use-existing-norm train_mlp_with_rm_residuals_v1 --disable-shuffle \
+        --remove-last-row
+
+    python3 main.py preprocess_data_llowfs \
+        --output-tags fixed_50nm_range_approx_v1_mlp_processed \
+        --output-tag-percentages 100 \
+        --raw-data-tags fixed_50nm_range_approx \
+        --switch-input-basis zernike_modes_32_1000_modes modes 1000 \
+        --inputs-sum-to-one --z-score-inputs-individual --z-score-outputs-individual \
+        --use-field-diff no_aberrations --offline-jacobian fixed_pm_40nm \
+        --use-existing-norm train_mlp_with_rm_residuals_v1 --disable-shuffle
+
+    python3 main.py preprocess_data_llowfs \
+        --output-tags random_2nm_med_approx_v1_mlp_processed \
+        --output-tag-percentages 100 \
+        --raw-data-tags random_2nm_med_approx \
+        --switch-input-basis zernike_modes_32_1000_modes modes 1000 \
+        --inputs-sum-to-one --z-score-inputs-individual --z-score-outputs-individual \
+        --use-field-diff no_aberrations --offline-jacobian fixed_pm_40nm \
+        --use-existing-norm train_mlp_with_rm_residuals_v1 --disable-shuffle
+
 Can be used for testing:
 
     # 1 nm
