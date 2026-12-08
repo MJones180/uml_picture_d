@@ -41,19 +41,19 @@
     python3 main.py batch_model_test \
         fixed_1nm_range_301_approx_processed \
         --epoch-and-tag-range last mlp_llowfs_1_ 1 4 \
-        --zernike-plots --enable-paper-plots 1 --disable-zernike-gif-plots \
+        --zernike-plots --disable-zernike-gif-plots \
         --inputs-need-diff --llowfs-inputs-to-coeffs zernike_modes_32_1000_modes modes 1000 0
 
     python3 main.py batch_model_test \
         fixed_50nm_range_approx_processed \
         --epoch-and-tag-range last mlp_llowfs_1_ 1 4 \
-        --zernike-plots --enable-paper-plots 1 --disable-zernike-gif-plots \
+        --zernike-plots --disable-zernike-gif-plots \
         --inputs-need-diff --llowfs-inputs-to-coeffs zernike_modes_32_1000_modes modes 1000 0
 
     python3 main.py batch_model_test \
         random_2nm_med_processed \
         --epoch-and-tag-range last mlp_llowfs_1_ 1 4 \
-        --scatter-plot 4 6 2 1e-7 15 --enable-paper-plots 1 --disable-zernike-gif-plots \
+        --scatter-plot 4 6 2 1e-7 15 --disable-zernike-gif-plots \
         --inputs-need-diff --llowfs-inputs-to-coeffs zernike_modes_32_1000_modes modes 1000 0
 
 [V2m] The `mlp_llowfs_2_` tag:
@@ -85,26 +85,79 @@
         --use-one-cycle-lr-scheduler --drop-last --init-weights-kaiming-normal-simple 0.20 input blocks \
         --overwrite-existing --only-best-epoch --disable-tag-lookup --save-learning-rates --fix-seed 314
 
+    python3 main_scnp.py model_train \
+        mlp_llowfs_2_4 train_fixed_2000_and_random_weighted_group_ranges_local_v7 \
+        val_fixed_2000_and_random_weighted_group_ranges_local_v7 \
+        llowfs_res_mlp_1 mse adamw 1e-2 1000 --batch-size 1024 \
+        --network-params dropout 0.1 dp_max_prob 0 \
+        --optimizer-params weight_decay 0.01 1 --optimizer-one-d-group-weight-decay 0 \
+        --use-one-cycle-lr-scheduler --drop-last --init-weights-kaiming-normal-simple 0.20 input blocks \
+        --overwrite-existing --only-best-epoch --disable-tag-lookup --save-learning-rates --fix-seed 314
+
     python3 main.py batch_model_test \
         test_fixed_2000_and_random_weighted_group_ranges_local_v7 \
-        --epoch-and-tag-range last mlp_llowfs_2_ 1 3 \
+        --epoch-and-tag-range last mlp_llowfs_2_ 1 4 \
         --plot-loss-curves --plot-coeff-mae-smape 23 --plot-layerscale-gamma gamma \
         --max-rows-per-model-call 1000 --plot-r2 --scatter-plot 4 6 2 0 15
 
     python3 main.py batch_model_test \
         fixed_1nm_range_301_approx_processed \
-        --epoch-and-tag-range last mlp_llowfs_2_ 1 3 \
-        --zernike-plots --enable-paper-plots 1 --disable-zernike-gif-plots \
+        --epoch-and-tag-range last mlp_llowfs_2_ 1 4 \
+        --zernike-plots --disable-zernike-gif-plots \
         --inputs-need-diff --llowfs-inputs-to-coeffs zernike_modes_32_1000_modes modes 1000 0
 
     python3 main.py batch_model_test \
         fixed_50nm_range_approx_processed \
-        --epoch-and-tag-range last mlp_llowfs_2_ 1 3 \
-        --zernike-plots --enable-paper-plots 1 --disable-zernike-gif-plots \
+        --epoch-and-tag-range last mlp_llowfs_2_ 1 4 \
+        --zernike-plots --disable-zernike-gif-plots \
         --inputs-need-diff --llowfs-inputs-to-coeffs zernike_modes_32_1000_modes modes 1000 0
 
     python3 main.py batch_model_test \
         random_2nm_med_processed \
-        --epoch-and-tag-range last mlp_llowfs_2_ 1 3 \
-        --scatter-plot 4 6 2 1e-7 15 --enable-paper-plots 1 --disable-zernike-gif-plots \
+        --epoch-and-tag-range last mlp_llowfs_2_ 1 4 \
+        --scatter-plot 4 6 2 1e-7 15 --disable-zernike-gif-plots \
+        --inputs-need-diff --llowfs-inputs-to-coeffs zernike_modes_32_1000_modes modes 1000 0
+
+[V3m] The `mlp_llowfs_3_` tag:
+
+    python3 main_scnp.py model_train \
+        mlp_llowfs_3_1 train_fixed_2000_and_random_weighted_group_ranges_local_v7 \
+        val_fixed_2000_and_random_weighted_group_ranges_local_v7 \
+        llowfs_res_mlp_1 mae adamw 1e-2 1000 --batch-size 1024 \
+        --network-params dropout 0.1 dp_max_prob 0 \
+        --optimizer-params weight_decay 0.01 1 --optimizer-one-d-group-weight-decay 0 \
+        --use-one-cycle-lr-scheduler --drop-last --init-weights-kaiming-normal-simple 0.20 input blocks \
+        --overwrite-existing --only-best-epoch --disable-tag-lookup --save-learning-rates --fix-seed 314
+
+    python3 main_scnp.py model_train \
+        mlp_llowfs_3_2 train_fixed_2000_and_random_weighted_group_ranges_local_v7 \
+        val_fixed_2000_and_random_weighted_group_ranges_local_v7 \
+        llowfs_res_mlp_1 mae adamw 1e-3 1000 --batch-size 1024 \
+        --network-params dropout 0.1 dp_max_prob 0 \
+        --optimizer-params weight_decay 0.01 1 --optimizer-one-d-group-weight-decay 0 \
+        --use-one-cycle-lr-scheduler --drop-last --init-weights-kaiming-normal-simple 0.20 input blocks \
+        --overwrite-existing --only-best-epoch --disable-tag-lookup --save-learning-rates --fix-seed 314
+
+    python3 main.py batch_model_test \
+        test_fixed_2000_and_random_weighted_group_ranges_local_v7 \
+        --epoch-and-tag-range last mlp_llowfs_3_ 1 2 \
+        --plot-loss-curves --plot-coeff-mae-smape 23 --plot-layerscale-gamma gamma \
+        --max-rows-per-model-call 1000 --plot-r2 --scatter-plot 4 6 2 0 15
+
+    python3 main.py batch_model_test \
+        fixed_1nm_range_301_approx_processed \
+        --epoch-and-tag-range last mlp_llowfs_3_ 1 2 \
+        --zernike-plots --disable-zernike-gif-plots \
+        --inputs-need-diff --llowfs-inputs-to-coeffs zernike_modes_32_1000_modes modes 1000 0
+
+    python3 main.py batch_model_test \
+        fixed_50nm_range_approx_processed \
+        --epoch-and-tag-range last mlp_llowfs_3_ 1 2 \
+        --zernike-plots --disable-zernike-gif-plots \
+        --inputs-need-diff --llowfs-inputs-to-coeffs zernike_modes_32_1000_modes modes 1000 0
+
+    python3 main.py batch_model_test \
+        random_2nm_med_processed \
+        --epoch-and-tag-range last mlp_llowfs_3_ 1 2 \
+        --scatter-plot 4 6 2 1e-7 15 --disable-zernike-gif-plots \
         --inputs-need-diff --llowfs-inputs-to-coeffs zernike_modes_32_1000_modes modes 1000 0
