@@ -8,9 +8,9 @@ Pipeline with `--offline-jacobian` (requires `--use-field-diff`):
 2. (Optional, `--inputs-sum-to-one`) Normalize each intensity frame to sum to 1.
 3. Load the aberration-free base field(s), apply the same normalization.
 4. Subtract the base field to get the differential intensity dI.
-5. Apply the RM (the inverted Jacobian R, shape [pixels, zernikes]):
-       rm_coeffs = dI @ R                      (linear Zernike estimate)
-       dI_lin    = rm_coeffs @ pinv(R)         (linear intensity reconstruction)
+5. Apply the RM (the inverted Jacobian R, stored as [zernikes, pixels]):
+       rm_coeffs = dI @ R.T                    (linear Zernike estimate)
+       dI_lin    = rm_coeffs @ pinv(R).T       (linear intensity reconstruction)
        dI_res    = dI - dI_lin                 (residual differential intensity)
 6. Project dI_res onto the basis modes -> residual intensity coefficients.
 7. New input:  concat([residual intensity coeffs, rm_coeffs])
@@ -26,7 +26,7 @@ truth Zernike coefficients.
 Inference with a model trained on the RM-residual data:
 1. Normalize the intensity frame and base field the same way (sum to 1).
 2. dI = intensity - base field.
-3. rm_coeffs = dI @ R; dI_res = dI - rm_coeffs @ pinv(R).
+3. rm_coeffs = dI @ R.T; dI_res = dI - rm_coeffs @ pinv(R).T.
 4. Project dI_res onto the same basis modes.
 5. Build the input concat([residual coeffs, rm_coeffs]) and Z-score it with
    the saved INPUTS mean/std (the rm_coeffs columns are normalized too).
@@ -337,11 +337,12 @@ def preprocess_data_llowfs(cli_args):
         print(f'Computing 2D residuals using response matrix {offline_jacobian}')
         path = f'{RESPONSE_MATRICES_P}/{offline_jacobian}.h5'
         print(f'Response matrix path: {path}')
-        # Inverted Jacobian, shape [pixels, zernikes]
+        # Inverted Jacobian, stored as [zernikes, pixels]
         resp_mat = read_hdf(path)[RESPONSE_MATRIX_INV][:].astype(np.float32)
-        rm_coeffs = input_data.reshape(len(input_data), -1) @ resp_mat
-        # Re-invert to get the forward Jacobian, shape [zernikes, pixels]
-        jacobian = np.linalg.pinv(resp_mat)
+        rm_coeffs = input_data.reshape(len(input_data), -1) @ resp_mat.T
+        # Re-invert to get the forward Jacobian: pinv gives [pixels, zernikes],
+        # transposed to [zernikes, pixels] so that dI_lin = rm_coeffs @ jacobian
+        jacobian = np.linalg.pinv(resp_mat).T
         # 2D intensity residual is what gets projected onto the basis modes
         to_project = input_data - (rm_coeffs @ jacobian).reshape(input_data.shape)
         print(f'RM-only Zernike MSE vs truth: {mse(output_data, rm_coeffs):0.3e}')
