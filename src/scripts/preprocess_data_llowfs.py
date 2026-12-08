@@ -111,6 +111,15 @@ def preprocess_data_llowfs_parser(subparsers):
         ),
     )
     subparser.add_argument(
+        '--drop-last-row',
+        action='store_true',
+        help=(
+            'drop the last row of the loaded data (after all raw tags are '
+            'merged); row indices in `--set-slices-dataset-only` and '
+            '`--use-field-diff-mapping` refer to the data after the drop'
+        ),
+    )
+    subparser.add_argument(
         '--switch-input-basis',
         nargs=3,
         required=True,
@@ -253,6 +262,15 @@ def preprocess_data_llowfs(cli_args):
     output_data = np.vstack(out_parts)
     assignment = np.concatenate(assign_parts)
     print(f'Total loaded rows: {len(input_data)}')
+
+    if cli_args.get('drop_last_row'):
+        if len(input_data) < 2:
+            terminate_with_message('`--drop-last-row` would leave no data')
+        print('Dropping the last loaded row')
+        input_data = input_data[:-1]
+        output_data = output_data[:-1]
+        assignment = assignment[:-1]
+        print(f'Rows after drop: {len(input_data)}')
 
     slice_args = cli_args.get('set_slices_dataset_only')
     if slice_args:
