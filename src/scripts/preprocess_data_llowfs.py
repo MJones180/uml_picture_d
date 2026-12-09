@@ -17,7 +17,8 @@ Pipeline with `--offline-jacobian` (requires `--use-field-diff`):
    New output: truth_coeffs - rm_coeffs
    rm_coeffs are also saved unnormalized in their own table (RM_ESTIMATE).
 8. (Optional) Z-score each input/output feature individually, using constants
-   from the first output dataset or from `--use-existing-norm`.
+   from the first output dataset or from `--use-existing-norm`. Outputs of tags
+   in `--skip-output-norm-tags` are left unnormalized.
 9. Write each dataset plus an extra-variables file containing the camera
    sampling, Zernike terms, sum-to-one flag, normalization constants, and the
    (unnormalized, post sum-to-one) base field with shape [1, H, W].
@@ -180,6 +181,15 @@ def preprocess_data_llowfs_parser(subparsers):
         help='Z-score normalize each output feature individually',
     )
     subparser.add_argument(
+        '--skip-output-norm-tags',
+        nargs='+',
+        default=[],
+        help=(
+            'output tags whose outputs are left unnormalized (e.g. a test set); '
+            'normalization constants are still computed and saved as usual'
+        ),
+    )
+    subparser.add_argument(
         '--use-existing-norm',
         help=(
             'existing processed dataset tag to load normalization constants '
@@ -210,6 +220,12 @@ def preprocess_data_llowfs(cli_args):
         )
     if sum(percentages) != 100:
         terminate_with_message('Percentages must sum to 100%')
+    skip_output_norm_tags = cli_args.get('skip_output_norm_tags') or []
+    unknown_tags = set(skip_output_norm_tags) - set(output_tags)
+    if unknown_tags:
+        terminate_with_message(
+            f'`--skip-output-norm-tags` not in `--output-tags`: {sorted(unknown_tags)}'
+        )
 
     fix_seed = cli_args.get('fix_seed')
     if fix_seed is not None:
@@ -488,8 +504,11 @@ def preprocess_data_llowfs(cli_args):
 
     if norm_specs:
         step_ri('Applying normalization to all output datasets')
-        for chunk in chunks:
+        for output_tag, chunk in zip(output_tags, chunks):
             for key, mean_key, std_key in norm_specs:
+                if key == OUTPUTS and output_tag in skip_output_norm_tags:
+                    print(f'[`{output_tag}`] Leaving outputs unnormalized')
+                    continue
                 chunk[key] = z_score_normalize(
                     chunk[key], norm_consts[mean_key], norm_consts[std_key]
                 )
