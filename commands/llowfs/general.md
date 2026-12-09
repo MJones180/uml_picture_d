@@ -954,24 +954,25 @@ Using the response matrix to learn the residual instead:
         --raw-data-tags-dataset-only fixed_50nm_range_2000_approx \
         --switch-input-basis zernike_modes_32_1000_modes modes 1000 \
         --inputs-sum-to-one --z-score-inputs-individual --z-score-outputs-individual \
-        --use-field-diff no_aberrations --offline-jacobian fixed_pm_40nm
+        --use-field-diff no_aberrations --offline-jacobian fixed_pm_40nm \
+        --skip-output-norm-tags test_mlp_with_rm_residuals_v1 --fix-seed 314
 
     python3 main.py preprocess_data_llowfs \
         --output-tags fixed_1nm_range_301_approx_v1_mlp_processed \
         --output-tag-percentages 100 \
         --raw-data-tags fixed_1nm_range_301_approx \
         --switch-input-basis zernike_modes_32_1000_modes modes 1000 \
-        --inputs-sum-to-one --z-score-inputs-individual --z-score-outputs-individual \
+        --inputs-sum-to-one --z-score-inputs-individual \
         --use-field-diff no_aberrations --offline-jacobian fixed_pm_40nm \
         --use-existing-norm train_mlp_with_rm_residuals_v1 --disable-shuffle \
-        --remove-last-row
+        --drop-last-row
 
     python3 main.py preprocess_data_llowfs \
         --output-tags fixed_50nm_range_approx_v1_mlp_processed \
         --output-tag-percentages 100 \
         --raw-data-tags fixed_50nm_range_approx \
         --switch-input-basis zernike_modes_32_1000_modes modes 1000 \
-        --inputs-sum-to-one --z-score-inputs-individual --z-score-outputs-individual \
+        --inputs-sum-to-one --z-score-inputs-individual \
         --use-field-diff no_aberrations --offline-jacobian fixed_pm_40nm \
         --use-existing-norm train_mlp_with_rm_residuals_v1 --disable-shuffle
 
@@ -980,7 +981,7 @@ Using the response matrix to learn the residual instead:
         --output-tag-percentages 100 \
         --raw-data-tags random_2nm_med_approx \
         --switch-input-basis zernike_modes_32_1000_modes modes 1000 \
-        --inputs-sum-to-one --z-score-inputs-individual --z-score-outputs-individual \
+        --inputs-sum-to-one --z-score-inputs-individual \
         --use-field-diff no_aberrations --offline-jacobian fixed_pm_40nm \
         --use-existing-norm train_mlp_with_rm_residuals_v1 --disable-shuffle
 

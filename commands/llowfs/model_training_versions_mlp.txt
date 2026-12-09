@@ -161,3 +161,46 @@
         --epoch-and-tag-range last mlp_llowfs_3_ 1 2 \
         --scatter-plot 4 6 2 1e-7 15 --disable-zernike-gif-plots \
         --inputs-need-diff --llowfs-inputs-to-coeffs zernike_modes_32_1000_modes modes 1000 0
+
+[V4m] The `mlp_llowfs_4_` tag:
+
+    python3 main_scnp.py model_train \
+        mlp_llowfs_4_1 train_mlp_with_rm_residuals_v1 val_mlp_with_rm_residuals_v1 \
+        llowfs_res_mlp_1_res_jac mae adamw 1e-2 1000 --batch-size 1024 \
+        --network-params dropout 0.1 dp_max_prob 0 \
+        --optimizer-params weight_decay 0.01 1 --optimizer-one-d-group-weight-decay 0 \
+        --use-one-cycle-lr-scheduler --drop-last --init-weights-kaiming-normal-simple 0.20 input blocks \
+        --overwrite-existing --only-best-epoch --disable-tag-lookup --save-learning-rates --fix-seed 314
+
+    python3 main_scnp.py model_train \
+        mlp_llowfs_4_2 train_mlp_with_rm_residuals_v1 val_mlp_with_rm_residuals_v1 \
+        llowfs_res_mlp_1_res_jac mse adamw 1e-2 1000 --batch-size 1024 \
+        --network-params dropout 0.1 dp_max_prob 0 \
+        --optimizer-params weight_decay 0.01 1 --optimizer-one-d-group-weight-decay 0 \
+        --use-one-cycle-lr-scheduler --drop-last --init-weights-kaiming-normal-simple 0.20 input blocks \
+        --overwrite-existing --only-best-epoch --disable-tag-lookup --save-learning-rates --fix-seed 314
+
+    python3 main.py batch_model_test \
+        test_mlp_with_rm_residuals_v1 \
+        --epoch-and-tag-range last mlp_llowfs_4_ 1 2 \
+        --plot-loss-curves --plot-coeff-mae-smape 23 --plot-layerscale-gamma gamma \
+        --max-rows-per-model-call 1000 --plot-r2 --scatter-plot 4 6 2 0 15 \
+        --outputs-add-rm-estimate
+
+    python3 main.py batch_model_test \
+        fixed_1nm_range_301_approx_v1_mlp_processed \
+        --epoch-and-tag-range last mlp_llowfs_4_ 1 2 \
+        --zernike-plots --disable-zernike-gif-plots \
+        --outputs-add-rm-estimate
+
+    python3 main.py batch_model_test \
+        fixed_50nm_range_approx_v1_mlp_processed \
+        --epoch-and-tag-range last mlp_llowfs_4_ 1 2 \
+        --zernike-plots --disable-zernike-gif-plots \
+        --outputs-add-rm-estimate
+
+    python3 main.py batch_model_test \
+        random_2nm_med_approx_v1_mlp_processed \
+        --epoch-and-tag-range last mlp_llowfs_4_ 1 2 \
+        --scatter-plot 4 6 2 1e-7 15 --disable-zernike-gif-plots \
+        --outputs-add-rm-estimate
