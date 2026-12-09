@@ -173,8 +173,11 @@ def preprocess_data_llowfs_parser(subparsers):
     )
     subparser.add_argument(
         '--output-arcsinh-transform',
-        action='store_true',
-        help='take the arcsinh of the output data, done before norm',
+        type=float,
+        help=(
+            'take the arcsinh of the output data, done before norm; passed value '
+            's specifies arcsinh(data / s)'
+        ),
     )
     subparser.add_argument(
         '--z-score-inputs-individual',
@@ -442,7 +445,8 @@ def preprocess_data_llowfs(cli_args):
     output_arcsinh_transform = cli_args.get('output_arcsinh_transform')
     if output_arcsinh_transform:
         step_ri('Applying arcsinh transform to output')
-        data[OUTPUTS] = np.arcsinh(data[OUTPUTS])
+        print(f'Using s={output_arcsinh_transform}')
+        data[OUTPUTS] = np.arcsinh(data[OUTPUTS] / output_arcsinh_transform)
 
     # ==========================================================================
     if not cli_args.get('disable_shuffle'):
@@ -534,7 +538,7 @@ def preprocess_data_llowfs(cli_args):
         CAMERA_SAMPLING: sim_meta[CAMERA_SAMPLING],
         ZERNIKE_TERMS: sim_meta[ZERNIKE_TERMS],
         INPUTS_SUM_TO_ONE: bool(inputs_sum_to_one),
-        OUTPUTS_ARCSINH: bool(output_arcsinh_transform),
+        OUTPUTS_ARCSINH: output_arcsinh_transform,
         NORM_RANGE_ONES_INPUT: False,
         NORM_RANGE_ONES_OUTPUT: False,
         **norm_consts,
