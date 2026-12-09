@@ -54,6 +54,7 @@ from utils.constants import (
     NORM_RANGE_ONES_INPUT,
     NORM_RANGE_ONES_OUTPUT,
     OUTPUTS,
+    OUTPUTS_ARCSINH,
     OUTPUTS_Z_SCORE_MEAN,
     OUTPUTS_Z_SCORE_STD,
     PROC_DATA_P,
@@ -169,6 +170,11 @@ def preprocess_data_llowfs_parser(subparsers):
             'residual intensity along with the response matrix zernike coefficients, '
             'output will become the residual zernike coefficients'
         ),
+    )
+    subparser.add_argument(
+        '--output-arcsinh-transform',
+        action='store_true',
+        help='take the arcsinh of the output data, done before norm',
     )
     subparser.add_argument(
         '--z-score-inputs-individual',
@@ -433,6 +439,12 @@ def preprocess_data_llowfs(cli_args):
         print(f'Post-residual output shape: {data[OUTPUTS].shape}')
 
     # ==========================================================================
+    output_arcsinh_transform = cli_args.get('output_arcsinh_transform')
+    if output_arcsinh_transform:
+        step_ri('Applying arcsinh transform to output')
+        data[OUTPUTS] = np.arcsinh(data[OUTPUTS])
+
+    # ==========================================================================
     if not cli_args.get('disable_shuffle'):
         step_ri('Shuffling rows')
         perm = np.random.permutation(len(assignment))
@@ -522,7 +534,7 @@ def preprocess_data_llowfs(cli_args):
         CAMERA_SAMPLING: sim_meta[CAMERA_SAMPLING],
         ZERNIKE_TERMS: sim_meta[ZERNIKE_TERMS],
         INPUTS_SUM_TO_ONE: bool(inputs_sum_to_one),
-        # Only Z-score normalization is used, never min-max to [-1, 1]
+        OUTPUTS_ARCSINH: bool(output_arcsinh_transform),
         NORM_RANGE_ONES_INPUT: False,
         NORM_RANGE_ONES_OUTPUT: False,
         **norm_consts,

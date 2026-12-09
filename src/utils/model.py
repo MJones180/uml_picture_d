@@ -19,6 +19,7 @@ from utils.constants import (
     NORM_RANGE_ONES_INPUT,
     NORM_RANGE_ONES_OUTPUT,
     NORM_STABILITY_VALUE,
+    OUTPUTS_ARCSINH,
     OUTPUTS_Z_SCORE_MEAN,
     OUTPUTS_Z_SCORE_STD,
     OUTPUT_MAX_MIN_DIFF,
@@ -138,6 +139,8 @@ class Model:
         self.inputs_rss = self.extra_vars.get(INPUTS_RSS)
         # True if any input normalization is done (other than summing to one).
         self.input_norm_done = INPUT_MIN_X in self.extra_vars
+        # The arcsinh is taken for the output values
+        self.outputs_arcsinh = _grab_ev_bool(OUTPUTS_ARCSINH)
         # The base field that will need to be subtracted off. If the field does
         # not exist, then this will just be set to None.
         self.base_field = self.extra_vars.get(BASE_INT_FIELD)
@@ -257,7 +260,7 @@ class Model:
             # Each DM is normalized globally
             if len(self.outputs_z_score_std) == 2:
                 outputs_1, outputs_2 = np.split(output_data, 2, axis=1)
-                return np.hstack(
+                denorm_values = np.hstack(
                     (
                         z_score_denormalize(
                             outputs_1,
@@ -272,21 +275,25 @@ class Model:
                     )
                 )
             # Each output is normalized individually
-            return z_score_denormalize(
+            denorm_values = z_score_denormalize(
                 output_data,
                 self.outputs_z_score_mean,
                 self.outputs_z_score_std,
             )
-        output_max_min_diff, output_min_x = self._grab_norm_values(
-            OUTPUT_MAX_MIN_DIFF, OUTPUT_MIN_X
-        )
-        return min_max_denorm(
-            output_data,
-            output_max_min_diff,
-            output_min_x,
-            self.norm_range_ones_output,
-            numerical_stability_constant=norm_stability_constant,
-        )
+        else:
+            output_max_min_diff, output_min_x = self._grab_norm_values(
+                OUTPUT_MAX_MIN_DIFF, OUTPUT_MIN_X
+            )
+            denorm_values = min_max_denorm(
+                output_data,
+                output_max_min_diff,
+                output_min_x,
+                self.norm_range_ones_output,
+                numerical_stability_constant=norm_stability_constant,
+            )
+        if self.outputs_arcsinh:
+            return np.sinh(denorm_values)
+        return denorm_values
 
     def call_model(self, data):
         # Convert from NumPy to Torch if needed
