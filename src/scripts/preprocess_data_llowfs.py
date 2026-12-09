@@ -18,6 +18,9 @@ Pipeline with `--offline-jacobian` (requires `--use-field-diff`):
    rm_coeffs are also saved unnormalized in their own table (RM_ESTIMATE).
 8. (Optional) Z-score each input/output feature individually, using constants
    from the first output dataset or from `--use-existing-norm`.
+9. Write each dataset plus an extra-variables file containing the camera
+   sampling, Zernike terms, sum-to-one flag, normalization constants, and the
+   (unnormalized, post sum-to-one) base field with shape [1, H, W].
 
 Without `--offline-jacobian`, steps 5 and 7 are skipped: the (differential)
 intensity is projected directly onto the basis modes and the output is the
@@ -39,11 +42,16 @@ Inference with a model trained on the RM-residual data:
 import numpy as np
 from utils.cli_args import save_cli_args
 from utils.constants import (
+    BASE_INT_FIELD,
+    CAMERA_SAMPLING,
     DATA_F,
     EXTRA_VARS_F,
     INPUTS,
+    INPUTS_SUM_TO_ONE,
     INPUTS_Z_SCORE_MEAN,
     INPUTS_Z_SCORE_STD,
+    NORM_RANGE_ONES_INPUT,
+    NORM_RANGE_ONES_OUTPUT,
     OUTPUTS,
     OUTPUTS_Z_SCORE_MEAN,
     OUTPUTS_Z_SCORE_STD,
@@ -51,6 +59,7 @@ from utils.constants import (
     RESPONSE_MATRIX_INV,
     RM_ESTIMATE,
     RESPONSE_MATRICES_P,
+    ZERNIKE_TERMS,
 )
 from utils.group_data_from_list import group_data_from_list
 from utils.hdf_read_and_write import HDFWriteModule, read_hdf
@@ -222,11 +231,26 @@ def preprocess_data_llowfs(cli_args):
     # Each source contributes (inputs, outputs, dataset assignment); -1 = split.
     in_parts, out_parts, assign_parts = [], [], []
 
-    def _load_sim_tags(tags):
+    # Zernike terms and camera sampling of the first loaded tag; every other
+    # data tag must have the same Zernike terms
+    sim_meta = {}
+
+    def _load_sim_tags(tags, check_meta=True):
         inputs, outputs = [], []
         for tag in tags:
             print(f'Loading raw data chunks for tag `{tag}`')
-            in_chunk, out_chunk, _, _ = load_raw_sim_data_chunks(tag)
+            in_chunk, out_chunk, zernike_terms, camera_sampling = (
+                load_raw_sim_data_chunks(tag)
+            )
+            if check_meta:
+                if not sim_meta:
+                    sim_meta[ZERNIKE_TERMS] = zernike_terms
+                    sim_meta[CAMERA_SAMPLING] = camera_sampling
+                    print(f'Zernike terms: {zernike_terms}')
+                elif not np.array_equal(zernike_terms, sim_meta[ZERNIKE_TERMS]):
+                    terminate_with_message(
+                        f'Zernike terms from tag `{tag}` differ from the first tag'
+                    )
             inputs.append(np.asarray(in_chunk, dtype=np.float32))
             outputs.append(np.asarray(out_chunk, dtype=np.float32))
         return np.vstack(inputs), np.vstack(outputs)
@@ -296,6 +320,8 @@ def preprocess_data_llowfs(cli_args):
         input_data = sum_to_one(input_data, tuple(range(1, input_data.ndim)))
 
     use_field_diff = cli_args.get('use_field_diff')
+    # Base field saved to the extra variables, shape [1, H, W]
+    saved_base_field = None
     if cli_args.get('offline_jacobian') and not use_field_diff:
         terminate_with_message(
             '`--offline-jacobian` requires `--use-field-diff`: the response '
@@ -303,7 +329,7 @@ def preprocess_data_llowfs(cli_args):
         )
     if use_field_diff:
         step_ri('Subtracting base field for differential intensity')
-        base_inputs, _ = _load_sim_tags([use_field_diff])
+        base_inputs, _ = _load_sim_tags([use_field_diff], check_meta=False)
         if inputs_sum_to_one:
             base_inputs = sum_to_one(base_inputs, tuple(range(1, base_inputs.ndim)))
         mapping = cli_args.get('use_field_diff_mapping')
@@ -329,6 +355,9 @@ def preprocess_data_llowfs(cli_args):
             for base_idx, idx_low, idx_high in group_data_from_list(mapping, 3):
                 print(f'Using base field {base_idx} on rows {idx_low} - {idx_high}')
                 input_data[idx_low:idx_high] -= base_inputs[base_idx]
+            print('Creating an averaged base field that will be saved')
+            base_idxs = np.array(mapping[::3])
+            saved_base_field = np.mean(base_inputs[base_idxs], axis=0)[None]
         elif cli_args.get('use_field_diff_corresponding'):
             if len(base_inputs) != len(input_data):
                 terminate_with_message(
@@ -337,9 +366,12 @@ def preprocess_data_llowfs(cli_args):
                 )
             print('Subtracting corresponding base field row for each input row')
             input_data -= base_inputs
+            print('Creating an averaged base field that will be saved')
+            saved_base_field = np.mean(base_inputs, axis=0)[None]
         else:
             print('Subtracting base field row 0 from all inputs')
             input_data -= base_inputs[0]
+            saved_base_field = base_inputs[0][None]
 
     # ==========================================================================
     step_ri('Projecting inputs onto required basis')
@@ -464,13 +496,26 @@ def preprocess_data_llowfs(cli_args):
 
     # ==========================================================================
     step_ri('Writing processed datasets')
+    # Extra variables needed for training and inference; always written (even
+    # when the norm is loaded from `--use-existing-norm`) so every dataset
+    # folder is self-contained
+    extra_vars = {
+        CAMERA_SAMPLING: sim_meta[CAMERA_SAMPLING],
+        ZERNIKE_TERMS: sim_meta[ZERNIKE_TERMS],
+        INPUTS_SUM_TO_ONE: bool(inputs_sum_to_one),
+        # Only Z-score normalization is used, never min-max to [-1, 1]
+        NORM_RANGE_ONES_INPUT: False,
+        NORM_RANGE_ONES_OUTPUT: False,
+        **norm_consts,
+    }
+    # Unnormalized base field (after sum-to-one), subtracted before any
+    # normalization at inference time
+    if saved_base_field is not None:
+        extra_vars[BASE_INT_FIELD] = saved_base_field
     for output_tag, out_path, chunk in zip(output_tags, output_tag_paths, chunks):
-        # Always write the constants (even when loaded from `--use-existing-norm`)
-        # so every dataset folder is self-contained for training and inference
-        if norm_consts:
-            HDFWriteModule(f'{out_path}/{EXTRA_VARS_F}').create_and_write_hdf_simple(
-                norm_consts
-            )
+        HDFWriteModule(f'{out_path}/{EXTRA_VARS_F}').create_and_write_hdf_simple(
+            extra_vars
+        )
         datafile_path = f'{out_path}/{DATA_F}'
         print(f'Writing `{output_tag}` to {datafile_path}')
         HDFWriteModule(datafile_path).create_and_write_hdf_simple(chunk)
