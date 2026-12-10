@@ -442,7 +442,7 @@ def preprocess_data_llowfs(cli_args):
         print(f'Post-residual output shape: {data[OUTPUTS].shape}')
 
     # ==========================================================================
-    output_arcsinh_transform = cli_args.get('output_arcsinh_transform')
+    output_arcsinh_transform = cli_args.get('output_arcsinh_transform') or 0
     if output_arcsinh_transform:
         step_ri('Applying arcsinh transform to output')
         print(f'Using s={output_arcsinh_transform}')

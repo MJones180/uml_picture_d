@@ -140,7 +140,9 @@ class Model:
         # True if any input normalization is done (other than summing to one).
         self.input_norm_done = INPUT_MIN_X in self.extra_vars
         # The arcsinh is taken for the output values
-        self.outputs_arcsinh = self.extra_vars.get(OUTPUTS_ARCSINH)
+        self.outputs_arcsinh = 0
+        if OUTPUTS_ARCSINH in self.extra_vars:
+            self.outputs_arcsinh = self.extra_vars[OUTPUTS_ARCSINH][()]
         # The base field that will need to be subtracted off. If the field does
         # not exist, then this will just be set to None.
         self.base_field = self.extra_vars.get(BASE_INT_FIELD)
@@ -291,7 +293,7 @@ class Model:
                 self.norm_range_ones_output,
                 numerical_stability_constant=norm_stability_constant,
             )
-        if self.outputs_arcsinh is not None:
+        if self.outputs_arcsinh != 0:
             return np.sinh(denorm_values) * self.outputs_arcsinh
         return denorm_values
 
