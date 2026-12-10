@@ -1,4 +1,4 @@
-# `llowfs_res_mlp_1_linear_path_gelu` network { 1000 -> 23 }.
+# `llowfs_res_mlp_1_linear_path_silu` network { 1000 -> 23 }.
 # Trainable parameters: 1,876,486
 import numpy as np
 import torch
@@ -41,10 +41,10 @@ class BottleneckResidualBlock(nn.Module):
         super().__init__()
         self.block = nn.Sequential(
             nn.BatchNorm1d(OUTER_DIM),
-            nn.GELU(),
+            nn.SiLU(),
             nn.Linear(OUTER_DIM, INNER_DIM, bias=False),
             nn.BatchNorm1d(INNER_DIM),
-            nn.GELU(),
+            nn.SiLU(),
             nn.Dropout(dropout),
             nn.Linear(INNER_DIM, OUTER_DIM, bias=False),
         )
