@@ -197,10 +197,10 @@ class Model:
             input_data = self.log10_inputs(input_data)
         if self.inputs_rss:
             input_data = self.rss_norm_inputs(input_data)
-        if self.inputs_z_score_std is not None:
-            input_data = self.z_score_norm(input_data)
         if self.inputs_sum_to_one:
             input_data = self.sum_inputs_to_one(input_data, sum_dims)
+        if self.inputs_z_score_std is not None:
+            input_data = self.z_score_norm(input_data)
         if sub_basefield:
             input_data = self.subtract_basefield(input_data)
         if self.input_norm_done:
