@@ -17,7 +17,8 @@ def sum_to_one(data, dims=None):
     np.array
         The data that sums to one.
     """
-
+    if np.sum(data) == 0:
+        return data
     return data / np.sum(data, axis=dims, keepdims=True)
 
 

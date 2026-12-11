@@ -442,10 +442,10 @@ def model_test(cli_args):
 
     if cli_args.get('zero_offset_correction'):
         step_ri('Performing zero offset correction')
-        input_zeros = np.zeros(inputs.shape[1])
+        input_zeros = np.zeros(inputs.shape[1]).astype(np.float32)
         input_zeros = model.preprocess_data(input_zeros)
         outputs_from_zero = model(input_zeros)
-        outputs_from_zero = model.denorm_data(input_zeros)
+        outputs_from_zero = model.denorm_data(outputs_from_zero)
         outputs_model -= outputs_from_zero
 
     # Print the results to the console
