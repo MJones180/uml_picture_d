@@ -107,6 +107,14 @@ def model_test_parser(subparsers):
         ),
     )
     subparser.add_argument(
+        '--zero-offset-correction',
+        action='store_true',
+        help=(
+            'feed in a row of all zeros (before normalization) and subtract the result '
+            'off each output'
+        ),
+    )
+    subparser.add_argument(
         '--outputs-no-denorm',
         action='store_true',
         help='the outputs do not need to be denormalized',
@@ -431,6 +439,14 @@ def model_test(cli_args):
         if rm_estimate is not None:
             outputs_model += rm_estimate
             outputs_truth += rm_estimate
+
+    if cli_args.get('zero_offset_correction'):
+        step_ri('Performing zero offset correction')
+        input_zeros = np.zeros(inputs.shape[1])
+        input_zeros = model.preprocess_data(input_zeros)
+        outputs_from_zero = model(input_zeros)
+        outputs_from_zero = model.denorm_data(input_zeros)
+        outputs_model -= outputs_from_zero
 
     # Print the results to the console
     if cli_args.get('print_outputs'):

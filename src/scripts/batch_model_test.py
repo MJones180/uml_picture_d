@@ -46,6 +46,14 @@ def batch_model_test_parser(subparsers):
         ),
     )
     subparser.add_argument(
+        '--zero-offset-correction',
+        action='store_true',
+        help=(
+            'feed in a row of all zeros (before normalization) and subtract the result '
+            'off each output'
+        ),
+    )
+    subparser.add_argument(
         '--outputs-no-denorm',
         action='store_true',
         help='the outputs do not need to be denormalized',
@@ -266,6 +274,7 @@ def batch_model_test(cli_args):
             'inputs_need_diff',
             'inputs_need_norm',
             'llowfs_inputs_to_coeffs',
+            'zero_offset_correction',
             'outputs_no_denorm',
             'outputs_add_rm_estimate',
             'scatter_plot',
