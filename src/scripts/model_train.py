@@ -13,6 +13,7 @@ import numpy as np
 import torch
 from loss_functions.jacobian_ef import JacobianEF
 from loss_functions.landman_rms import LandmanRMS
+from loss_functions.weighted_mae import WeightedMAE
 from loss_functions.weighted_two_dms import WeightedTwoDMs
 from utils.cli_args import save_cli_args
 from utils.constants import (
@@ -938,6 +939,14 @@ def model_train(cli_args):
     elif loss_name == 'landman_rms':
         print('Landman RMS')
         loss_obj = LandmanRMS(**loss_params)
+        loss_function = loss_obj.forward
+    elif loss_name == 'WeightedMAE':
+        print('Weighted MAE')
+        loss_obj = WeightedMAE(
+            extra_variables[OUTPUTS_Z_SCORE_MEAN][:],
+            extra_variables[OUTPUTS_Z_SCORE_STD][:],
+            **loss_params,
+        )
         loss_function = loss_obj.forward
     elif 'weighted_two_dms' in loss_name:
         print('Weighted Two DMs')
