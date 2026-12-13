@@ -1,5 +1,5 @@
 import torch
-from group_data_from_list import group_data_from_list
+from utils.group_data_from_list import group_data_from_list
 from utils.norm import z_score_denormalize
 from utils.terminate_with_message import terminate_with_message
 
@@ -7,8 +7,9 @@ from utils.terminate_with_message import terminate_with_message
 class WeightedMAE(torch.nn.Module):
     def __init__(
         self,
-        sigma,
+        device,
         mu,
+        sigma,
         weighted_modes=None,
         small_amplitude_boost=None,
     ):
@@ -16,10 +17,12 @@ class WeightedMAE(torch.nn.Module):
 
         Parameters
         ----------
-        sigma : np.array
-            Per-mode output normalization STDs.
+        device : str
+            The torch device to use.
         mu : np.array
             Per-mode output normalization means.
+        sigma : np.array
+            Per-mode output normalization STDs.
         weighted_modes : str
             Relative weight for selected output modes; unspecified modes get a weight
             of 1; format: "<mode_idx>,<weight>[,<mode_idx>,<weight>]*".
@@ -55,8 +58,8 @@ class WeightedMAE(torch.nn.Module):
         super().__init__()
 
         # Store the output normalization values
-        self.register_buffer('sigma', torch.as_tensor(sigma, dtype=torch.float32))
-        self.register_buffer('mu', torch.as_tensor(mu, dtype=torch.float32))
+        self.register_buffer('mu', torch.from_numpy(mu).to(device))
+        self.register_buffer('sigma', torch.from_numpy(sigma).to(device))
 
         # The number of output mode
         n_modes = len(sigma)
@@ -75,7 +78,7 @@ class WeightedMAE(torch.nn.Module):
                 mode_weights[mode_idx] = mode_weight
 
         # Store the relative mode weights
-        self.register_buffer('mode_weights', mode_weights)
+        self.register_buffer('mode_weights', mode_weights.to(device))
         print(f'Mode weights: {mode_weights}')
 
         self.small_amplitude_boost = False
@@ -91,7 +94,7 @@ class WeightedMAE(torch.nn.Module):
                     terminate_with_message(f'Mode index {mode_idx} out of range')
             boost_mask = torch.zeros(n_modes)
             boost_mask[select_mode_idxs] = 1.0
-            self.register_buffer('boost_mask', boost_mask)
+            self.register_buffer('boost_mask', boost_mask.to(device))
             print(
                 f'Small amplitude boost: alpha={self.alpha}, '
                 f'beta={self.beta}, modes={select_mode_idxs}'

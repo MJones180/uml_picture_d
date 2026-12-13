@@ -940,9 +940,10 @@ def model_train(cli_args):
         print('Landman RMS')
         loss_obj = LandmanRMS(**loss_params)
         loss_function = loss_obj.forward
-    elif loss_name == 'WeightedMAE':
+    elif loss_name == 'weighted_mae':
         print('Weighted MAE')
         loss_obj = WeightedMAE(
+            device,
             extra_variables[OUTPUTS_Z_SCORE_MEAN][:],
             extra_variables[OUTPUTS_Z_SCORE_STD][:],
             **loss_params,
