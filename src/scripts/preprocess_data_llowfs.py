@@ -16,9 +16,12 @@ Pipeline with `--offline-jacobian` (requires `--use-field-diff`):
 7. New input:  concat([residual intensity coeffs, rm_coeffs])
    New output: truth_coeffs - rm_coeffs
    rm_coeffs are also saved unnormalized in their own table (RM_ESTIMATE).
-8. (Optional) Z-score each input/output feature individually, using constants
-   from the first output dataset or from `--use-existing-norm`. Outputs of tags
-   in `--skip-output-norm-tags` are left unnormalized.
+8. (Optional) Normalize each input/output feature individually, either with a
+   Z-score (`--z-score-*-individual`) or STD only (`--std-norm-*-individual`,
+   no mean subtraction), using constants from the first output dataset or from
+   `--use-existing-norm`. STD-only norm is stored as an all-zero mean in the
+   Z-score mean tables, so the same normalize/denormalize functions apply.
+   Outputs of tags in `--skip-output-norm-tags` are left unnormalized.
 9. Write each dataset plus an extra-variables file containing the camera
    sampling, Zernike terms, sum-to-one flag, normalization constants, and the
    (unnormalized, post sum-to-one) base field with shape [1, H, W].
@@ -32,10 +35,12 @@ Inference with a model trained on the RM-residual data:
 2. dI = intensity - base field.
 3. rm_coeffs = dI @ R.T; dI_res = dI - rm_coeffs @ pinv(R).T.
 4. Project dI_res onto the same basis modes.
-5. Build the input concat([residual coeffs, rm_coeffs]) and Z-score it with
-   the saved INPUTS mean/std (the rm_coeffs columns are normalized too).
+5. Build the input concat([residual coeffs, rm_coeffs]) and normalize it with
+   the saved INPUTS mean/std (the rm_coeffs columns are normalized too; the
+   mean is all zeros for STD-only norm).
 6. Run the model.
-7. Denormalize the output with the saved OUTPUTS mean/std.
+7. Denormalize the output with the saved OUTPUTS mean/std (the mean is all
+   zeros for STD-only norm).
 8. Add the raw (unnormalized) rm_coeffs from step 3 to get the final Zernike
    coefficients.
 """
@@ -188,6 +193,16 @@ def preprocess_data_llowfs_parser(subparsers):
         '--z-score-outputs-individual',
         action='store_true',
         help='Z-score normalize each output feature individually',
+    )
+    subparser.add_argument(
+        '--std-norm-inputs-individual',
+        action='store_true',
+        help='STD normalize each input feature individually (no mean normalization)',
+    )
+    subparser.add_argument(
+        '--std-norm-outputs-individual',
+        action='store_true',
+        help='STD normalize each output feature individually (no mean normalization)',
     )
     subparser.add_argument(
         '--skip-output-norm-tags',
@@ -489,11 +504,37 @@ def preprocess_data_llowfs(cli_args):
 
     # ==========================================================================
     step_ri('Computing or loading normalization constants')
+    # Each spec: (data key, mean key, std key, STD-only flag). STD-only norm
+    # stores an all-zero mean so the saved constants work unchanged with the
+    # Z-score normalize/denormalize functions.
     norm_specs = []
-    if cli_args.get('z_score_inputs_individual'):
-        norm_specs.append((INPUTS, INPUTS_Z_SCORE_MEAN, INPUTS_Z_SCORE_STD))
-    if cli_args.get('z_score_outputs_individual'):
-        norm_specs.append((OUTPUTS, OUTPUTS_Z_SCORE_MEAN, OUTPUTS_Z_SCORE_STD))
+    for key, mean_key, std_key, z_score_arg, std_norm_arg in (
+        (
+            INPUTS,
+            INPUTS_Z_SCORE_MEAN,
+            INPUTS_Z_SCORE_STD,
+            'z_score_inputs_individual',
+            'std_norm_inputs_individual',
+        ),
+        (
+            OUTPUTS,
+            OUTPUTS_Z_SCORE_MEAN,
+            OUTPUTS_Z_SCORE_STD,
+            'z_score_outputs_individual',
+            'std_norm_outputs_individual',
+        ),
+    ):
+        z_score = cli_args.get(z_score_arg)
+        std_only = cli_args.get(std_norm_arg)
+        if z_score and std_only:
+            terminate_with_message(
+                f'`--{z_score_arg.replace("_", "-")}` and '
+                f'`--{std_norm_arg.replace("_", "-")}` are mutually exclusive'
+            )
+        if z_score or std_only:
+            norm_type = 'STD-only' if std_only else 'Z-score'
+            print(f'{key}: {norm_type} normalization')
+            norm_specs.append((key, mean_key, std_key, bool(std_only)))
 
     norm_consts = {}
     use_existing_norm = cli_args.get('use_existing_norm')
@@ -505,23 +546,35 @@ def preprocess_data_llowfs(cli_args):
             f'Loading normalization constants from existing dataset {use_existing_norm}'
         )
         existing_vars = read_hdf(norm_path)
-        for _, mean_key, std_key in norm_specs:
+        for key, mean_key, std_key, std_only in norm_specs:
             norm_consts[mean_key] = existing_vars[mean_key][:]
             norm_consts[std_key] = existing_vars[std_key][:]
+            # A Z-score norm has a nonzero mean, so it can't be reused as
+            # STD-only (and vice versa would silently re-center the data)
+            if std_only and np.any(norm_consts[mean_key] != 0):
+                terminate_with_message(
+                    f'STD-only {key} norm requested, but `{use_existing_norm}` '
+                    f'has a nonzero {key} mean (it was Z-score normalized)'
+                )
     else:
         print(
             f'Computing normalization constants with respect to the first '
             f'passed output dataset `{output_tags[0]}`'
         )
-        for key, mean_key, std_key in norm_specs:
-            print(f'Calculating individual {key} Z-scores from `{output_tags[0]}`')
-            norm_consts[mean_key] = np.mean(chunks[0][key], axis=0)
+        for key, mean_key, std_key, std_only in norm_specs:
+            norm_type = 'STD-only' if std_only else 'Z-score'
+            print(
+                f'Calculating individual {key} {norm_type} constants from '
+                f'`{output_tags[0]}`'
+            )
+            mean = np.mean(chunks[0][key], axis=0)
             norm_consts[std_key] = np.std(chunks[0][key], axis=0)
+            norm_consts[mean_key] = np.zeros_like(mean) if std_only else mean
 
     if norm_specs:
         step_ri('Applying normalization to all output datasets')
         for output_tag, chunk in zip(output_tags, chunks):
-            for key, mean_key, std_key in norm_specs:
+            for key, mean_key, std_key, _ in norm_specs:
                 if key == OUTPUTS and output_tag in skip_output_norm_tags:
                     print(f'[`{output_tag}`] Leaving outputs unnormalized')
                     continue
