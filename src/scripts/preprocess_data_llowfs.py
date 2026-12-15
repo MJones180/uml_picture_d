@@ -12,7 +12,9 @@ Pipeline with `--offline-jacobian` (requires `--use-field-diff`):
        rm_coeffs = dI @ R.T                    (linear Zernike estimate)
        dI_lin    = rm_coeffs @ pinv(R).T       (linear intensity reconstruction)
        dI_res    = dI - dI_lin                 (residual differential intensity)
-6. Project dI_res onto the basis modes -> residual intensity coefficients.
+6. Project dI_res onto the basis modes (`--switch-input-basis`) -> residual
+   intensity coefficients. With `--create-pca-basis`, a new PCA basis is first
+   fit on the first output dataset only and written out; see the PCA notes.
 7. New input:  concat([residual intensity coeffs, rm_coeffs])
    New output: truth_coeffs - rm_coeffs
    rm_coeffs are also saved unnormalized in their own table (RM_ESTIMATE).
@@ -30,11 +32,32 @@ Without `--offline-jacobian`, steps 5 and 7 are skipped: the (differential)
 intensity is projected directly onto the basis modes and the output is the
 truth Zernike coefficients.
 
+Creating a PCA basis (`--create-pca-basis <basis_tag>`):
+- Must be paired with `--switch-input-basis <basis_tag> <MODES> <n_modes>`:
+  the new basis is written out, then loaded back in through the normal
+  `--switch-input-basis` path and the first <n_modes> modes are used.
+- Fit only on the rows of the first output dataset (assumed to be training),
+  after shuffling and splitting, so validation/test rows never inform it. The
+  data is whatever gets projected (dI_res with `--offline-jacobian`, else dI).
+- Every mode is computed and written (min(rows, pixels) of them) to
+  `<RAW_DATA_P>/<basis_tag>/0_<DATA_F>` with tables MEAN (per-pixel mean of
+  the fit data), MODES [modes, pixels], SINGULAR_VALUES and
+  EXPLAINED_VARIANCE_RATIO, so later runs can pick any number of modes.
+- Modes are fit on mean-centered data (standard PCA), but inputs are always
+  projected without subtracting MEAN, so a zero (differential) input still
+  maps to all-zero coefficients.
+- Modes are orthonormal, sorted by explained variance, and sign-fixed so the
+  largest-magnitude pixel of each mode is positive (reproducible across runs).
+- An existing basis is never overwritten. Later datasets (e.g. a test set with
+  `--use-existing-norm`) reuse it with `--switch-input-basis` alone.
+
 Inference with a model trained on the RM-residual data:
 1. Normalize the intensity frame and base field the same way (sum to 1).
 2. dI = intensity - base field.
 3. rm_coeffs = dI @ R.T; dI_res = dI - rm_coeffs @ pinv(R).T.
-4. Project dI_res onto the same basis modes.
+4. Project dI_res onto the same basis modes (coeffs = dI_res_flat @
+   pinv(modes); for a PCA basis this equals dI_res_flat @ modes.T, with no
+   mean subtraction).
 5. Build the input concat([residual coeffs, rm_coeffs]) and normalize it with
    the saved INPUTS mean/std (the rm_coeffs columns are normalized too; the
    mean is all zeros for STD-only norm).
@@ -51,11 +74,14 @@ from utils.constants import (
     BASE_INT_FIELD,
     CAMERA_SAMPLING,
     DATA_F,
+    EXPLAINED_VARIANCE_RATIO,
     EXTRA_VARS_F,
     INPUTS,
     INPUTS_SUM_TO_ONE,
     INPUTS_Z_SCORE_MEAN,
     INPUTS_Z_SCORE_STD,
+    MEAN,
+    MODES,
     NORM_RANGE_ONES_INPUT,
     NORM_RANGE_ONES_OUTPUT,
     OUTPUTS,
@@ -63,9 +89,11 @@ from utils.constants import (
     OUTPUTS_Z_SCORE_MEAN,
     OUTPUTS_Z_SCORE_STD,
     PROC_DATA_P,
+    RAW_DATA_P,
     RESPONSE_MATRIX_INV,
     RM_ESTIMATE,
     RESPONSE_MATRICES_P,
+    SINGULAR_VALUES,
     ZERNIKE_TERMS,
 )
 from utils.group_data_from_list import group_data_from_list
@@ -76,6 +104,18 @@ from utils.path import make_dir, path_exists
 from utils.printing_and_logging import step_ri, title
 from utils.stats_and_error import mse
 from utils.terminate_with_message import terminate_with_message
+
+# Temporary data key holding the flattened [rows, pixels] data to project; it
+# goes through the shuffle and split so a PCA basis can be fit on training
+# rows only, and is removed before anything is written
+_TO_PROJECT = '_to_project'
+
+
+def _build_inputs(coeffs, rm_coeffs):
+    """Model inputs: basis coefficients, plus the RM estimate when present."""
+    if rm_coeffs is None:
+        return coeffs
+    return np.concatenate((coeffs, rm_coeffs), axis=-1)
 
 
 def preprocess_data_llowfs_parser(subparsers):
@@ -142,6 +182,15 @@ def preprocess_data_llowfs_parser(subparsers):
         help=(
             'project 2D inputs onto basis modes via '
             '<modes_tag> <modes_table> <number_of_modes>'
+        ),
+    )
+    subparser.add_argument(
+        '--create-pca-basis',
+        help=(
+            'fit a new PCA basis on the first output dataset (training) only, '
+            'write every mode to the raw data folder with this tag, then load '
+            'it back in; requires `--switch-input-basis <this_tag> '
+            f'{MODES} <number_of_modes>`'
         ),
     )
     subparser.add_argument(
@@ -250,6 +299,20 @@ def preprocess_data_llowfs(cli_args):
         terminate_with_message(
             f'`--skip-output-norm-tags` not in `--output-tags`: {sorted(unknown_tags)}'
         )
+    switch_input_basis = cli_args['switch_input_basis']
+    create_pca_basis = cli_args.get('create_pca_basis')
+    if create_pca_basis:
+        if switch_input_basis[0] != create_pca_basis or switch_input_basis[1] != MODES:
+            terminate_with_message(
+                f'`--create-pca-basis {create_pca_basis}` must be paired with '
+                f'`--switch-input-basis {create_pca_basis} {MODES} '
+                '<number_of_modes>` so the new basis is the one loaded'
+            )
+        if cli_args.get('use_existing_norm'):
+            terminate_with_message(
+                '`--create-pca-basis` cannot be used with `--use-existing-norm`: '
+                'a new basis would not match the loaded normalization constants'
+            )
 
     fix_seed = cli_args.get('fix_seed')
     if fix_seed is not None:
@@ -414,16 +477,11 @@ def preprocess_data_llowfs(cli_args):
             saved_base_field = base_inputs[0][None]
 
     # ==========================================================================
-    step_ri('Projecting inputs onto required basis')
-    modes_tag, modes_table, number_modes = cli_args['switch_input_basis']
-    number_modes = int(number_modes)
-    modes = read_hdf(raw_sim_data_chunk_paths(modes_tag)[0])[modes_table][:]
-    modes = modes[:number_modes].astype(np.float32).reshape(number_modes, -1)
-
     # The true intensity in terms of RM coeffs
     rm_coeffs = None
     offline_jacobian = cli_args.get('offline_jacobian')
     if offline_jacobian:
+        step_ri('Computing response-matrix residuals')
         print(f'Computing 2D residuals using response matrix {offline_jacobian}')
         path = f'{RESPONSE_MATRICES_P}/{offline_jacobian}.h5'
         print(f'Response matrix path: {path}')
@@ -441,20 +499,17 @@ def preprocess_data_llowfs(cli_args):
         to_project = input_data
         label = 'Input'
 
-    coeffs = to_project.reshape(len(to_project), -1) @ np.linalg.pinv(modes)
-    proj_mse = mse(to_project, (coeffs @ modes).reshape(to_project.shape))
-    print(
-        f'{label} basis projection ({modes_tag}/{modes_table}, '
-        f'{number_modes} modes) MSE: {proj_mse:0.3e}'
-    )
+    # Flatten to [rows, pixels] for the basis projection
+    to_project = to_project.reshape(len(to_project), -1)
 
-    data = {INPUTS: coeffs, OUTPUTS: output_data}
+    data = {OUTPUTS: output_data}
     if rm_coeffs is not None:
-        data[INPUTS] = np.concatenate((coeffs, rm_coeffs), axis=-1)
         data[OUTPUTS] = output_data - rm_coeffs
         data[RM_ESTIMATE] = rm_coeffs
-        print(f'Post-residual input shape: {data[INPUTS].shape}')
-        print(f'Post-residual output shape: {data[OUTPUTS].shape}')
+
+    # Projection happens after the split (it is row-wise, so the result is the
+    # same) so that `--create-pca-basis` can fit on training rows only
+    data[_TO_PROJECT] = to_project
 
     # ==========================================================================
     output_arcsinh_transform = cli_args.get('output_arcsinh_transform') or 0
@@ -495,12 +550,77 @@ def preprocess_data_llowfs(cli_args):
         if num_only:
             print(
                 f'[`{output_tags[idx]}`] {n_rows} split + {num_only} '
-                f'dataset-only = {len(chunk[INPUTS])} rows'
+                f'dataset-only = {len(chunk[OUTPUTS])} rows'
             )
         else:
             print(f'[`{output_tags[idx]}`] {n_rows} rows ({pct}%)')
         chunks.append(chunk)
         row_cursor += n_rows
+
+    # ==========================================================================
+    if create_pca_basis:
+        step_ri('Creating PCA basis from the training dataset')
+        print(f'Fitting on `{output_tags[0]}` only ({label.lower()} data)')
+        out_dir = f'{RAW_DATA_P}/{create_pca_basis}'
+        datafile_path = f'{out_dir}/0_{DATA_F}'
+        training_data = np.array(chunks[0][_TO_PROJECT], dtype=np.float64)
+        n_rows, n_pixels = training_data.shape
+        print(f'Fitting {n_pixels} PCA modes on ({n_rows}, {n_pixels})')
+        training_data_mean = training_data.mean(axis=0)
+        pca_mode_data = {MEAN: training_data_mean.astype(np.float32)}
+        # Give each pixel a zero mean for the fit only
+        training_data -= training_data_mean
+        # Eigendecomposition is cheaper than running SVD on the full data
+        eig_vals, eig_vecs = np.linalg.eigh(training_data.T @ training_data)
+        order = np.argsort(eig_vals)[::-1][:n_pixels]
+        modes = eig_vecs[:, order].T
+        sing_vals = np.sqrt(np.clip(eig_vals[order], 0, None))
+        # Fix each mode's arbitrary sign: largest-magnitude pixel is positive
+        peak_idxs = np.abs(modes).argmax(axis=1)
+        signs = np.sign(modes[np.arange(n_pixels), peak_idxs])
+        signs[signs == 0] = 1
+        modes *= signs[:, None]
+        print(f'Modes shape: {modes.shape}')
+        pca_mode_data[MODES] = modes.astype(np.float32)
+        pca_mode_data[SINGULAR_VALUES] = sing_vals.astype(np.float32)
+        explained = sing_vals**2 / np.sum(training_data**2)
+        pca_mode_data[EXPLAINED_VARIANCE_RATIO] = explained.astype(np.float32)
+        step_ri('Writing out PCA modes')
+        print(f'Creating {out_dir}')
+        make_dir(out_dir)
+        save_cli_args(out_dir, cli_args, 'preprocess_data_llowfs')
+        print(f'Path: {datafile_path}')
+        HDFWriteModule(datafile_path).create_and_write_hdf_simple(pca_mode_data)
+
+    # ==========================================================================
+    step_ri('Projecting inputs onto required basis')
+    modes_tag, modes_table, number_modes = switch_input_basis
+    number_modes = int(number_modes)
+    modes = read_hdf(raw_sim_data_chunk_paths(modes_tag)[0])[modes_table][:]
+    if len(modes) < number_modes:
+        terminate_with_message(
+            f'Basis `{modes_tag}/{modes_table}` only has {len(modes)} modes, '
+            f'{number_modes} requested'
+        )
+    modes = modes[:number_modes].astype(np.float32).reshape(number_modes, -1)
+    n_pixels = to_project.shape[1]
+    if modes.shape[1] != n_pixels:
+        terminate_with_message(
+            f'Basis modes have {modes.shape[1]} pixels, data has {n_pixels}'
+        )
+    modes_pinv = np.linalg.pinv(modes)
+    for output_tag, chunk in zip(output_tags, chunks):
+        flat = chunk.pop(_TO_PROJECT)
+        coeffs = flat @ modes_pinv
+        if len(flat):
+            proj_mse = mse(flat, coeffs @ modes)
+            print(
+                f'[`{output_tag}`] {label} basis projection ({modes_tag}/'
+                f'{modes_table}, {number_modes} modes) MSE: {proj_mse:0.3e}'
+            )
+        chunk[INPUTS] = _build_inputs(coeffs, chunk.get(RM_ESTIMATE))
+    print(f'Input shape: {chunks[0][INPUTS].shape}')
+    print(f'Output shape: {chunks[0][OUTPUTS].shape}')
 
     # ==========================================================================
     step_ri('Computing or loading normalization constants')
