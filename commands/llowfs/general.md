@@ -1008,6 +1008,17 @@ Using the new LLOWFS preprocessing script (no RM residuals):
         --inputs-sum-to-one --z-score-inputs-individual --z-score-outputs-individual \
         --use-field-diff no_aberrations --output-arcsinh-transform 1e-9 --fix-seed 314
 
+    python3 main.py preprocess_data_llowfs \
+        --output-tags train_llowfs_mlp_v3 val_llowfs_mlp_v3 test_llowfs_mlp_v3 \
+        --output-tag-percentages 80 15 5 \
+        --raw-data-tags random_group_500_20_10 random_group_50_10_5 \
+                        random_group_15_5_2 random_group_10_2_1 random_10nm_large_approx \
+        --raw-data-tags-dataset-only fixed_50nm_range_2000_approx \
+        --switch-input-basis zernike_modes_32_1000_modes modes 1000 \
+        --inputs-sum-to-one --std-norm-inputs-individual --std-norm-outputs-individual \
+        --use-field-diff no_aberrations --skip-output-norm-tags test_llowfs_mlp_v3 \
+        --fix-seed 314
+
 Can be used for testing:
 
     # 1 nm
