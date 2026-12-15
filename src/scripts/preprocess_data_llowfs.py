@@ -33,23 +33,18 @@ intensity is projected directly onto the basis modes and the output is the
 truth Zernike coefficients.
 
 Creating a PCA basis (`--create-pca-basis <basis_tag>`):
-- Must be paired with `--switch-input-basis <basis_tag> <MODES> <n_modes>`:
-  the new basis is written out, then loaded back in through the normal
-  `--switch-input-basis` path and the first <n_modes> modes are used.
 - Fit only on the rows of the first output dataset (assumed to be training),
   after shuffling and splitting, so validation/test rows never inform it. The
   data is whatever gets projected (dI_res with `--offline-jacobian`, else dI).
-- Every mode is computed and written (min(rows, pixels) of them) to
-  `<RAW_DATA_P>/<basis_tag>/0_<DATA_F>` with tables MEAN (per-pixel mean of
-  the fit data), MODES [modes, pixels], SINGULAR_VALUES and
-  EXPLAINED_VARIANCE_RATIO, so later runs can pick any number of modes.
+- Every mode is computed and written to `<RAW_DATA_P>/<basis_tag>/0_<DATA_F>`
+  with tables MEAN (per-pixel mean of the fit data), MODES [modes, pixels],
+  SINGULAR_VALUES and EXPLAINED_VARIANCE_RATIO, so later runs can pick any
+  number of modes.
 - Modes are fit on mean-centered data (standard PCA), but inputs are always
   projected without subtracting MEAN, so a zero (differential) input still
   maps to all-zero coefficients.
 - Modes are orthonormal, sorted by explained variance, and sign-fixed so the
   largest-magnitude pixel of each mode is positive (reproducible across runs).
-- An existing basis is never overwritten. Later datasets (e.g. a test set with
-  `--use-existing-norm`) reuse it with `--switch-input-basis` alone.
 
 Inference with a model trained on the RM-residual data:
 1. Normalize the intensity frame and base field the same way (sum to 1).
@@ -284,36 +279,6 @@ def preprocess_data_llowfs_parser(subparsers):
 def preprocess_data_llowfs(cli_args):
     title('Preprocess data llowfs script')
 
-    output_tags = cli_args['output_tags']
-    num_datasets = len(output_tags)
-    percentages = cli_args['output_tag_percentages']
-    if len(percentages) != num_datasets:
-        terminate_with_message(
-            '`--output-tag-percentages` must match the number of `--output-tags`'
-        )
-    if sum(percentages) != 100:
-        terminate_with_message('Percentages must sum to 100%')
-    skip_output_norm_tags = cli_args.get('skip_output_norm_tags') or []
-    unknown_tags = set(skip_output_norm_tags) - set(output_tags)
-    if unknown_tags:
-        terminate_with_message(
-            f'`--skip-output-norm-tags` not in `--output-tags`: {sorted(unknown_tags)}'
-        )
-    switch_input_basis = cli_args['switch_input_basis']
-    create_pca_basis = cli_args.get('create_pca_basis')
-    if create_pca_basis:
-        if switch_input_basis[0] != create_pca_basis or switch_input_basis[1] != MODES:
-            terminate_with_message(
-                f'`--create-pca-basis {create_pca_basis}` must be paired with '
-                f'`--switch-input-basis {create_pca_basis} {MODES} '
-                '<number_of_modes>` so the new basis is the one loaded'
-            )
-        if cli_args.get('use_existing_norm'):
-            terminate_with_message(
-                '`--create-pca-basis` cannot be used with `--use-existing-norm`: '
-                'a new basis would not match the loaded normalization constants'
-            )
-
     fix_seed = cli_args.get('fix_seed')
     if fix_seed is not None:
         step_ri('Fixing random seed')
@@ -322,6 +287,8 @@ def preprocess_data_llowfs(cli_args):
 
     # ==========================================================================
     step_ri('Preparing output dataset directories')
+    output_tags = cli_args['output_tags']
+    num_datasets = len(output_tags)
     print(f'Output tags: {output_tags} (reference for new norm: `{output_tags[0]}`)')
     output_tag_paths = [f'{PROC_DATA_P}/{tag}' for tag in output_tags]
     for out_path in output_tag_paths:
@@ -533,7 +500,7 @@ def preprocess_data_llowfs(cli_args):
 
     chunks = []
     row_cursor = 0
-    for idx, pct in enumerate(percentages):
+    for idx, pct in enumerate(cli_args['output_tag_percentages']):
         if idx == num_datasets - 1:
             # Last dataset takes the rounding remainder so no rows are dropped
             n_rows = num_split - row_cursor
@@ -558,6 +525,7 @@ def preprocess_data_llowfs(cli_args):
         row_cursor += n_rows
 
     # ==========================================================================
+    create_pca_basis = cli_args.get('create_pca_basis')
     if create_pca_basis:
         step_ri('Creating PCA basis from the training dataset')
         print(f'Fitting on `{output_tags[0]}` only ({label.lower()} data)')
@@ -594,6 +562,7 @@ def preprocess_data_llowfs(cli_args):
 
     # ==========================================================================
     step_ri('Projecting inputs onto required basis')
+    switch_input_basis = cli_args['switch_input_basis']
     modes_tag, modes_table, number_modes = switch_input_basis
     number_modes = int(number_modes)
     modes = read_hdf(raw_sim_data_chunk_paths(modes_tag)[0])[modes_table][:]
@@ -691,6 +660,7 @@ def preprocess_data_llowfs(cli_args):
             norm_consts[std_key] = np.std(chunks[0][key], axis=0)
             norm_consts[mean_key] = np.zeros_like(mean) if std_only else mean
 
+    skip_output_norm_tags = cli_args.get('skip_output_norm_tags') or []
     if norm_specs:
         step_ri('Applying normalization to all output datasets')
         for output_tag, chunk in zip(output_tags, chunks):
