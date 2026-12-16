@@ -27,6 +27,7 @@ from scripts.create_zernike_basis_modes import create_zernike_basis_modes_parser
 from scripts.dataset_info import dataset_info_parser
 from scripts.dm_comparison import dm_comparison_parser
 from scripts.export_model import export_model_parser
+from scripts.export_model_llowfs_onnx import export_model_llowfs_onnx_pareser
 from scripts.export_zernike_inputs_to_binary import (
     export_zernike_inputs_to_binary_parser,
 )
@@ -78,6 +79,7 @@ script_parsers = [
     dataset_info_parser,
     dm_comparison_parser,
     export_model_parser,
+    export_model_llowfs_onnx_pareser,
     export_zernike_inputs_to_binary_parser,
     gen_zernike_time_steps_parser,
     hdf_file_ops_parser,
