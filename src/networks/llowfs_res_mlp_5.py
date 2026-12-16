@@ -82,10 +82,27 @@ class Network(nn.Module):
         self.linear = nn.Linear(IN_DIM, OUT_DIM)
         # Only works with STD-normalized data (no mean normalization allowed)
         self.register_buffer('x0', torch.zeros(1, IN_DIM))
+        # Cached f(x0) for eval mode
+        self.register_buffer('_zero_out', None, persistent=False)
+
+    def train(self, mode=True):
+        self._zero_out = None
+        return super().train(mode)
+
+    def load_state_dict(self, *args, **kwargs):
+        self._zero_out = None
+        return super().load_state_dict(*args, **kwargs)
 
     def _forward(self, x):
         return self.linear(x) + self.output(self.blocks(self.input(x)))
 
     def forward(self, x):
-        out = self._forward(torch.cat([x, self.x0], dim=0))
-        return out[:-1] - out[-1:]
+        if self.training:
+            # BatchNorm uses batch statistics, so x0 must share the batch for
+            # the pin to be exact
+            out = self._forward(torch.cat([x, self.x0], dim=0))
+            return out[:-1] - out[-1:]
+        if self._zero_out is None:
+            with torch.no_grad():
+                self._zero_out = self._forward(self.x0)
+        return self._forward(x) - self._zero_out
