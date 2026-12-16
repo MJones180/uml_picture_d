@@ -576,16 +576,16 @@
         fixed_1nm_range_301_approx_processed \
         --epoch-and-tag-range last mlp_llowfs_10_ 1 1 \
         --zernike-plots --disable-zernike-gif-plots \
-        --inputs-need-diff --llowfs-inputs-to-coeffs zernike_modes_32_1000_modes modes 1000 0
+        --inputs-need-diff --llowfs-inputs-to-coeffs train_llowfs_mlp_v4_pca_modes modes 50 0
 
     python3 main.py batch_model_test \
         fixed_50nm_range_approx_processed \
         --epoch-and-tag-range last mlp_llowfs_10_ 1 1 \
         --zernike-plots --disable-zernike-gif-plots \
-        --inputs-need-diff --llowfs-inputs-to-coeffs zernike_modes_32_1000_modes modes 1000 0
+        --inputs-need-diff --llowfs-inputs-to-coeffs train_llowfs_mlp_v4_pca_modes modes 50 0
 
     python3 main.py batch_model_test \
         random_2nm_med_processed \
         --epoch-and-tag-range last mlp_llowfs_10_ 1 1 \
         --scatter-plot 4 6 2 1e-7 15 --disable-zernike-gif-plots \
-        --inputs-need-diff --llowfs-inputs-to-coeffs zernike_modes_32_1000_modes modes 1000 0
+        --inputs-need-diff --llowfs-inputs-to-coeffs train_llowfs_mlp_v4_pca_modes modes 50 0
