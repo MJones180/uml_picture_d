@@ -89,9 +89,9 @@ def percent_error(truth, x):
 
 
 def symmetric_mean_absolute_percentage_error(truth, x, axes=None):
-    numerator = np.abs(truth - x)
-    denominator = (np.abs(truth) + np.abs(x)) / 2
-    return np.mean(numerator / denominator, axis=axes) * 100
+    values = np.abs(truth - x) / ((np.abs(truth) + np.abs(x)) / 2)
+    values = np.nan_to_num(values, nan=0)
+    return np.mean(values, axis=axes) * 100
 
 
 def r2(truth, x, return_errors=False):
