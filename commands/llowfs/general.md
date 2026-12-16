@@ -480,6 +480,15 @@ The following can be used to create a Zernike basis:
         --plot-modes-range 0 10 --plot-orthogonality --print-mean-and-std \
         --plot-explained-variance --compute-explained-variance
 
+    python3 main.py analyze_basis_modes \
+        train_llowfs_mlp_v4_pca_modes modes \
+        --reconstruct-data random_group_500_20_10 200 ccd_intensity \
+        --display-from-mask random_group_500_20_10 ccd_intensity 0 \
+        --reconstruct-data-first-n-rows 2000 \
+        --reconstruct-data-select-row 0 --reconstruct-data-plots \
+        --plot-modes-range 0 10 --plot-orthogonality --print-mean-and-std \
+        --plot-explained-variance --compute-explained-variance
+
 This data can be used to generate the `zernike` plots:
 
     python3 main.py preprocess_data_bare fixed_50nm_range fixed_50nm_range_processed
@@ -1017,6 +1026,18 @@ Using the new LLOWFS preprocessing script (no RM residuals):
         --switch-input-basis zernike_modes_32_1000_modes modes 1000 \
         --inputs-sum-to-one --std-norm-inputs-individual --std-norm-outputs-individual \
         --use-field-diff no_aberrations --skip-output-norm-tags test_llowfs_mlp_v3 \
+        --fix-seed 314
+
+    python3 main.py preprocess_data_llowfs \
+        --output-tags train_llowfs_mlp_v4 val_llowfs_mlp_v4 test_llowfs_mlp_v4 \
+        --output-tag-percentages 80 15 5 \
+        --raw-data-tags random_group_500_20_10 random_group_50_10_5 \
+                        random_group_15_5_2 random_group_10_2_1 random_10nm_large_approx \
+        --raw-data-tags-dataset-only fixed_50nm_range_2000_approx \
+        --create-pca-basis train_llowfs_mlp_v4_pca_modes \
+        --switch-input-basis train_llowfs_mlp_v4_pca_modes modes 50 \
+        --inputs-sum-to-one --std-norm-inputs-individual --std-norm-outputs-individual \
+        --use-field-diff no_aberrations --skip-output-norm-tags test_llowfs_mlp_v4 \
         --fix-seed 314
 
 Can be used for testing:
