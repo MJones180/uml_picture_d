@@ -19,6 +19,7 @@ MODELS = {
     0: 'RM',
     1: 'Capture CNN',
     2: 'Stabilization CNN',
+    3: 'MLP',
 }
 LABEL_DECIMALS = 2
 # Set the max value along the y-axis so the plots have the same bounds;

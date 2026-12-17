@@ -17,6 +17,7 @@ MODELS = {
     0: 'RM',
     1: 'Capture CNN',
     2: 'Stabilization CNN',
+    3: 'MLP',
 }
 N_ROWS = N_COLS = 2
 # (row idx, col idx, zernike idx)
