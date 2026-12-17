@@ -146,6 +146,14 @@ def batch_model_test_parser(subparsers):
         help='limit the number of rows per model call',
     )
     subparser.add_argument(
+        '--enable-paper-plots',
+        type=int,
+        help=(
+            'plot the paper plots too; the index passed is the model '
+            'being used as determined by the plotting script'
+        ),
+    )
+    subparser.add_argument(
         '--plot-coeff-mae-smape',
         type=int,
         nargs='+',
@@ -289,6 +297,7 @@ def batch_model_test(cli_args):
             'take_rss_model_outputs',
             'force_cpu',
             'max_rows_per_model_call',
+            'enable_paper_plots',
             'plot_coeff_mae_smape',
             'plot_layerscale_gamma',
             'plot_loss_curves',
