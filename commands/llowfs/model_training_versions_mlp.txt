@@ -589,3 +589,56 @@
         --epoch-and-tag-range last mlp_llowfs_10_ 1 1 \
         --scatter-plot 4 6 2 1e-7 15 --disable-zernike-gif-plots \
         --inputs-need-diff --llowfs-inputs-to-coeffs train_llowfs_mlp_v4_pca_modes modes 50 0
+
+    python3 main.py export_model_llowfs_onnx \
+        mlp_llowfs_10_1 last --switch-input-basis train_llowfs_mlp_v4_pca_modes modes 50
+
+[V11m] The `mlp_llowfs_11_` tag:
+
+    python3 main_scnp.py model_train \
+        mlp_llowfs_11_1 train_llowfs_mlp_v4 val_llowfs_mlp_v4 \
+        llowfs_res_mlp_5_4b mae adamw 1e-2 1000 --batch-size 1024 \
+        --network-params dropout 0.1 dp_max_prob 0 \
+        --optimizer-params weight_decay 0.01 1 --optimizer-one-d-group-weight-decay 0 \
+        --use-one-cycle-lr-scheduler --drop-last --init-weights-kaiming-normal-simple 0 input blocks \
+        --overwrite-existing --only-best-epoch --disable-tag-lookup --save-learning-rates --fix-seed 314
+
+    python3 main_scnp.py model_train \
+        mlp_llowfs_11_2 train_llowfs_mlp_v4 val_llowfs_mlp_v4 \
+        llowfs_res_mlp_5_6b mae adamw 1e-2 1000 --batch-size 1024 \
+        --network-params dropout 0.1 dp_max_prob 0 \
+        --optimizer-params weight_decay 0.01 1 --optimizer-one-d-group-weight-decay 0 \
+        --use-one-cycle-lr-scheduler --drop-last --init-weights-kaiming-normal-simple 0 input blocks \
+        --overwrite-existing --only-best-epoch --disable-tag-lookup --save-learning-rates --fix-seed 314
+
+    python3 main_scnp.py model_train \
+        mlp_llowfs_11_3 train_llowfs_mlp_v4 val_llowfs_mlp_v4 \
+        llowfs_res_mlp_5_8b mae adamw 1e-2 1000 --batch-size 1024 \
+        --network-params dropout 0.1 dp_max_prob 0 \
+        --optimizer-params weight_decay 0.01 1 --optimizer-one-d-group-weight-decay 0 \
+        --use-one-cycle-lr-scheduler --drop-last --init-weights-kaiming-normal-simple 0 input blocks \
+        --overwrite-existing --only-best-epoch --disable-tag-lookup --save-learning-rates --fix-seed 314
+
+    python3 main.py batch_model_test \
+        test_llowfs_mlp_v4 \
+        --epoch-and-tag-range last mlp_llowfs_11_ 1 3 \
+        --plot-loss-curves --plot-coeff-mae-smape 23 --plot-layerscale-gamma gamma \
+        --max-rows-per-model-call 1000 --plot-r2 --scatter-plot 4 6 2 0 15
+
+    python3 main.py batch_model_test \
+        fixed_1nm_range_301_approx_processed \
+        --epoch-and-tag-range last mlp_llowfs_11_ 1 3 \
+        --zernike-plots --disable-zernike-gif-plots \
+        --inputs-need-diff --llowfs-inputs-to-coeffs train_llowfs_mlp_v4_pca_modes modes 50 0
+
+    python3 main.py batch_model_test \
+        fixed_50nm_range_approx_processed \
+        --epoch-and-tag-range last mlp_llowfs_11_ 1 3 \
+        --zernike-plots --disable-zernike-gif-plots \
+        --inputs-need-diff --llowfs-inputs-to-coeffs train_llowfs_mlp_v4_pca_modes modes 50 0
+
+    python3 main.py batch_model_test \
+        random_2nm_med_processed \
+        --epoch-and-tag-range last mlp_llowfs_11_ 1 3 \
+        --scatter-plot 4 6 2 1e-7 15 --disable-zernike-gif-plots \
+        --inputs-need-diff --llowfs-inputs-to-coeffs train_llowfs_mlp_v4_pca_modes modes 50 0
