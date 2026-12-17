@@ -1040,6 +1040,18 @@ Using the new LLOWFS preprocessing script (no RM residuals):
         --use-field-diff no_aberrations --skip-output-norm-tags test_llowfs_mlp_v4 \
         --fix-seed 314
 
+    python3 main.py preprocess_data_llowfs \
+        --output-tags train_llowfs_mlp_v5 val_llowfs_mlp_v5 test_llowfs_mlp_v5 \
+        --output-tag-percentages 80 15 5 \
+        --raw-data-tags random_group_500_20_10 random_group_50_10_5 \
+                        random_group_15_5_2 random_group_10_2_1 random_10nm_large_approx \
+        --raw-data-tags-dataset-only fixed_50nm_range_2000_approx \
+        --create-pca-basis train_llowfs_mlp_v5_pca_modes \
+        --switch-input-basis train_llowfs_mlp_v5_pca_modes modes 50 \
+        --inputs-sum-to-one --std-norm-inputs-individual --std-norm-outputs-individual \
+        --use-field-diff no_aberrations_approx --skip-output-norm-tags test_llowfs_mlp_v5 \
+        --fix-seed 314
+
 Can be used for testing:
 
     # 1 nm
