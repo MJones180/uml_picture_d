@@ -141,7 +141,7 @@ def export_model_llowfs_onnx(cli_args):
 
     print(f'Sum to one: {model_obj.inputs_sum_to_one}')
     # Default base field, used when one is not passed in during inference
-    saved_base_field = model_obj.base_field
+    saved_base_field = model_obj.base_field[:]
     if saved_base_field is None:
         terminate_with_message(
             'The model was not trained on differential data (no saved base field)'
@@ -167,8 +167,8 @@ def export_model_llowfs_onnx(cli_args):
             f'Images have {int(np.prod(img_shape))} pixels, basis has {n_pixels}'
         )
 
-    in_mean = model_obj.inputs_z_score_mean
-    out_mean = model_obj.outputs_z_score_mean
+    in_mean = model_obj.inputs_z_score_mean[:]
+    out_mean = model_obj.outputs_z_score_mean[:]
     n_inputs = len(in_mean)
     n_outputs = len(out_mean)
     if n_inputs != number_modes:
@@ -190,9 +190,9 @@ def export_model_llowfs_onnx(cli_args):
         model_obj.inputs_sum_to_one,
         modes,
         in_mean,
-        model_obj.inputs_z_score_std,
+        model_obj.inputs_z_score_std[:],
         out_mean,
-        model_obj.outputs_z_score_std,
+        model_obj.outputs_z_score_std[:],
         pinned,
     ).eval()
 
@@ -206,7 +206,7 @@ def export_model_llowfs_onnx(cli_args):
     output_path = f'{output_dir}/model.onnx'
     # Placeholder tensors only define the input shapes; their values are not
     # stored in the graph
-    example_inputs = (torch.ones((1, *img_shape)), torch.ones((1, *img_shape)))
+    example_inputs = (torch.ones(img_shape), torch.ones(img_shape))
     torch.onnx.export(
         pipeline,
         example_inputs,
@@ -220,7 +220,7 @@ def export_model_llowfs_onnx(cli_args):
     # Store the saved base field as the default for the `base_field` input: an
     # initializer with the same name as a graph input is used when that input
     # is not fed, and is overridden when it is
-    base_f32 = saved_base_field.astype(np.float32).reshape(1, *img_shape)
+    base_f32 = saved_base_field.astype(np.float32).reshape(*img_shape)
     onnx_model = onnx.load(output_path)
     onnx_model.graph.initializer.append(
         numpy_helper.from_array(base_f32, name='base_field')
@@ -229,6 +229,6 @@ def export_model_llowfs_onnx(cli_args):
     onnx.save(onnx_model, output_path)
     print(
         f"Inputs: ['intensity', 'base_field' (optional, defaults to the saved "
-        f'base field)], each shape [1, {", ".join(map(str, img_shape))}]'
+        f'base field)], each shape [{", ".join(map(str, img_shape))}]'
     )
     print(f'Wrote {output_path}')
