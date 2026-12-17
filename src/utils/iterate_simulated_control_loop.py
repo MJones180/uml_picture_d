@@ -1,4 +1,6 @@
 import numpy as np
+import onnxruntime as ort
+from utils.constants import TRAINED_MODELS_P
 from utils.load_optical_train import load_optical_train
 from utils.model import Model
 from utils.printing_and_logging import step_ri
@@ -24,6 +26,7 @@ def iterate_simulated_control_loop(
     grid_points=1024,
     enable_logs=False,
     use_nn=None,
+    use_onnx=None,
     use_rm=None,
     early_stopping=None,
     force_nn_cpu=True,
@@ -57,10 +60,12 @@ def iterate_simulated_control_loop(
     use_nn : list[str, str], optional
         List containing the tag and epoch of the neural network to use.
         The neural network must be trained with a base field subtracted off.
-        Can only use this or the `use_rm` argument.
+    use_onnx : str, optional
+        Complete name of the compiled ONNX model to use. The compiled model is expected
+        to handle all pre- and post-processing steps needed. The folder should be
+        located with the other trained models and contain the `model.onnx` file.
     use_rm : str, optional
         Tag of the response matrix to use.
-        Can only use this or the `use_nn` argument.
     early_stopping : float, optional
         Iterations can stop early if all Zernike coefficients fall within the
         range of [-threshold, threshold]. The value passed in defines the
@@ -134,6 +139,17 @@ def iterate_simulated_control_loop(
             # Denormalize the data
             return model.denorm_data(output)
 
+    elif use_onnx:
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 1
+        model_path = f'{TRAINED_MODELS_P}/{use_onnx}/model.onnx'
+        onnx_model = ort.InferenceSession(
+            model_path, options, providers=['CPUExecutionProvider']
+        )
+
+        def call_model(inputs):
+            return onnx_model.run(['zernikes'], {'intensity': inputs})[0][0]
+
     elif use_rm:
         if use_rm not in loaded_response_matrices:
             if enable_logs:
@@ -146,7 +162,8 @@ def iterate_simulated_control_loop(
             return response_matrix_obj(total_int_field=inputs.reshape(-1))
     else:
         terminate_with_message(
-            'Must pass either a neural network (`use_nn`) or response matrix (`use_rm`)'
+            'Must pass either a neural network (`use_nn` or `use_onnx`) '
+            'or response matrix (`use_rm`)'
         )
 
     # ====================

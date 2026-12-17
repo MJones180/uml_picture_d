@@ -93,6 +93,12 @@ def control_loop_static_wf_parser(subparsers):
         help='use a neural network',
     )
     model_group.add_argument(
+        '--onnx-model',
+        nargs=2,
+        metavar=('[name]'),
+        help='use an exported onnx model',
+    )
+    model_group.add_argument(
         '--response-matrix',
         metavar='[tag]',
         help='use a response matrix',
@@ -119,6 +125,7 @@ def control_loop_static_wavefronts(cli_args):
     cores = cli_args['cores']
     grid_points = cli_args['grid_points']
     neural_network = cli_args['neural_network']
+    onnx_model = cli_args['onnx_model']
     response_matrix = cli_args['response_matrix']
 
     # =======================
@@ -161,6 +168,8 @@ def control_loop_static_wavefronts(cli_args):
     if neural_network:
         tag, epoch = neural_network
         model_str = f'NN_{tag}_{epoch}'
+    elif onnx_model:
+        model_str = f'ONNX_{onnx_model}'
     elif response_matrix:
         model_str = f'RM_{response_matrix}'
     out_dir = (
@@ -219,6 +228,7 @@ def control_loop_static_wavefronts(cli_args):
                     grid_points=grid_points,
                     enable_logs=False,
                     use_nn=neural_network,
+                    use_onnx=onnx_model,
                     use_rm=response_matrix,
                 )
             )
