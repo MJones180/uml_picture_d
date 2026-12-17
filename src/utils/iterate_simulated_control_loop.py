@@ -148,7 +148,7 @@ def iterate_simulated_control_loop(
         )
 
         def call_model(inputs):
-            return onnx_model.run(['zernikes'], {'intensity': inputs})[0][0]
+            return onnx_model.run(['zernikes'], {'intensity': inputs[None]})[0][0]
 
     elif use_rm:
         if use_rm not in loaded_response_matrices:

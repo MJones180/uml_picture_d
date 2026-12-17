@@ -94,8 +94,6 @@ def control_loop_static_wf_parser(subparsers):
     )
     model_group.add_argument(
         '--onnx-model',
-        nargs=2,
-        metavar=('[name]'),
         help='use an exported onnx model',
     )
     model_group.add_argument(
